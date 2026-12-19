@@ -31,12 +31,15 @@ class UserPreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HAS_SEEN_GUIDE = booleanPreferencesKey("has_seen_guide")
         val HAS_SEEN_DISCLOSURE = booleanPreferencesKey("has_seen_disclosure")
-        val CYCLE_DURATION_MIN = intPreferencesKey("cycle_duration_minutes")
         val REQUIRED_FOCUS_MIN = intPreferencesKey("required_focus_minutes")
-        val REWARD_PER_BLOCK_MIN = intPreferencesKey("reward_per_block_minutes")
+        val REWARD_RATIO_DENOM = intPreferencesKey("reward_ratio_denominator")
+        val MAX_CUMULATIVE_REWARD_MIN = intPreferencesKey("max_cumulative_reward_minutes")
         val MAX_REWARD_PASS_MIN = intPreferencesKey("max_reward_pass_minutes")
         val MAX_REWARD_DAY_MIN = intPreferencesKey("max_reward_day_minutes")
         val STRICT_RULE_GUARD = booleanPreferencesKey("strict_rule_guard")
+        val LOCK_SCREEN_ON_FLIP = booleanPreferencesKey("lock_screen_on_flip")
+        val REWARD_USED_TODAY_DAY = androidx.datastore.preferences.core.longPreferencesKey("reward_used_today_day")
+        val REWARD_USED_TODAY_SEC = intPreferencesKey("reward_used_today_seconds")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data
@@ -61,12 +64,13 @@ class UserPreferencesRepository(private val context: Context) {
                 themeMode = ThemeMode.fromName(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name),
                 hasSeenGuide = prefs[Keys.HAS_SEEN_GUIDE] ?: false,
                 hasSeenDisclosure = prefs[Keys.HAS_SEEN_DISCLOSURE] ?: false,
-                cycleDurationMinutes = (prefs[Keys.CYCLE_DURATION_MIN] ?: 120).coerceIn(30, 240),
                 requiredFocusMinutes = (prefs[Keys.REQUIRED_FOCUS_MIN] ?: 25).coerceIn(15, 120),
-                rewardMinutesPerFocusBlock = (prefs[Keys.REWARD_PER_BLOCK_MIN] ?: 5).coerceIn(1, 30),
+                rewardRatioDenominator = (prefs[Keys.REWARD_RATIO_DENOM] ?: 5).coerceIn(5, 10),
+                maxCumulativeRewardMinutes = (prefs[Keys.MAX_CUMULATIVE_REWARD_MIN] ?: 30).coerceIn(10, 120),
                 maxRewardPerPassMinutes = (prefs[Keys.MAX_REWARD_PASS_MIN] ?: 15).coerceIn(5, 60),
                 maxRewardPerDayMinutes = (prefs[Keys.MAX_REWARD_DAY_MIN] ?: 45).coerceIn(10, 180),
-                strictRuleGuardEnabled = prefs[Keys.STRICT_RULE_GUARD] ?: true
+                strictRuleGuardEnabled = prefs[Keys.STRICT_RULE_GUARD] ?: true,
+                lockScreenOnFlipEnabled = prefs[Keys.LOCK_SCREEN_ON_FLIP] ?: true
             )
         }
 
@@ -85,16 +89,16 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun markGuideSeen() { context.dataStore.edit { it[Keys.HAS_SEEN_GUIDE] = true } }
     suspend fun markDisclosureSeen() { context.dataStore.edit { it[Keys.HAS_SEEN_DISCLOSURE] = true } }
 
-    suspend fun setCycleDurationMinutes(minutes: Int) {
-        context.dataStore.edit { it[Keys.CYCLE_DURATION_MIN] = minutes.coerceIn(30, 240) }
-    }
-
     suspend fun setRequiredFocusMinutes(minutes: Int) {
         context.dataStore.edit { it[Keys.REQUIRED_FOCUS_MIN] = minutes.coerceIn(15, 120) }
     }
 
-    suspend fun setRewardMinutesPerBlock(minutes: Int) {
-        context.dataStore.edit { it[Keys.REWARD_PER_BLOCK_MIN] = minutes.coerceIn(1, 30) }
+    suspend fun setRewardRatioDenominator(denominator: Int) {
+        context.dataStore.edit { it[Keys.REWARD_RATIO_DENOM] = denominator.coerceIn(5, 10) }
+    }
+
+    suspend fun setMaxCumulativeRewardMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.MAX_CUMULATIVE_REWARD_MIN] = minutes.coerceIn(10, 120) }
     }
 
     suspend fun setMaxRewardPerPassMinutes(minutes: Int) {
@@ -107,5 +111,36 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setStrictRuleGuard(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STRICT_RULE_GUARD] = enabled }
+    }
+
+    suspend fun setLockScreenOnFlip(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOCK_SCREEN_ON_FLIP] = enabled }
+    }
+
+    suspend fun getRewardUsedTodaySeconds(nowMillis: Long = System.currentTimeMillis()): Int {
+        val today = CycleAndRewardEngine.dayStartMillis(nowMillis)
+        val prefs = context.dataStore.data.first()
+        return if (prefs[Keys.REWARD_USED_TODAY_DAY] == today) {
+            (prefs[Keys.REWARD_USED_TODAY_SEC] ?: 0).coerceAtLeast(0)
+        } else 0
+    }
+
+    suspend fun addRewardUsedTodaySeconds(deltaSeconds: Int, nowMillis: Long = System.currentTimeMillis()) {
+        if (deltaSeconds <= 0) return
+        val today = CycleAndRewardEngine.dayStartMillis(nowMillis)
+        context.dataStore.edit { prefs ->
+            val current = if (prefs[Keys.REWARD_USED_TODAY_DAY] == today) {
+                (prefs[Keys.REWARD_USED_TODAY_SEC] ?: 0).coerceAtLeast(0)
+            } else 0
+            prefs[Keys.REWARD_USED_TODAY_DAY] = today
+            prefs[Keys.REWARD_USED_TODAY_SEC] = current + deltaSeconds
+        }
+    }
+
+    suspend fun resetRewardUsedToday() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.REWARD_USED_TODAY_DAY)
+            prefs.remove(Keys.REWARD_USED_TODAY_SEC)
+        }
     }
 }

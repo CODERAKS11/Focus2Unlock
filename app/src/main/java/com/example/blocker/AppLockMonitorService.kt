@@ -85,7 +85,9 @@ class AppLockMonitorService : Service() {
             val now = System.currentTimeMillis()
             val settings = prefs.getSettingsOnce()
             val previousCycle = repo.getLatestCycleOnce()
-            val cycle = repo.ensureCurrentCycle(settings, now)
+            val cycle = repo.ensureCurrentCycle(settings, now) { consumed ->
+                prefs.addRewardUsedTodaySeconds(consumed, now)
+            }
 
             if (previousCycle?.stateName != cycle.stateName || previousCycle?.id != cycle.id) {
                 WidgetUpdater.refreshAll(this)
@@ -93,14 +95,26 @@ class AppLockMonitorService : Service() {
 
             val blockedApps = repo.getActiveBlockedAppsOnce()
             val blockedPackages = blockedApps.map { it.packageName }.toSet()
+            val activeFocus = app.activeSessionStore.getOnce()
 
-            // Stop quietly if user has no blocked apps configured.
-            if (blockedPackages.isEmpty() && cycle.state != CycleState.REWARD_ACTIVE) {
+            // Stop quietly only if no blocked apps AND no active focus session running in background.
+            if (blockedPackages.isEmpty() && cycle.state != CycleState.REWARD_ACTIVE && !activeFocus.isActive) {
                 stopSelf()
                 return
             }
 
-            if (cycle.state == CycleState.REWARD_ACTIVE && cycle.rewardEndsAtMillis > 0L) {
+            if (activeFocus.isActive && !activeFocus.isPaused && activeFocus.endAtMillis > now) {
+                val leftSec = ((activeFocus.endAtMillis - now) / 1000L).coerceAtLeast(0L)
+                val mm = leftSec / 60L
+                val ss = leftSec % 60L
+                nm.notify(
+                    NOTIFICATION_ID,
+                    buildNotification(
+                        title = getString(R.string.monitor_focus_running_title, "%02d:%02d".format(mm, ss)),
+                        text = getString(R.string.monitor_focus_running_body)
+                    )
+                )
+            } else if (cycle.state == CycleState.REWARD_ACTIVE && cycle.rewardEndsAtMillis > 0L) {
                 val remainingSec = ((cycle.rewardEndsAtMillis - now) / 1000L).coerceAtLeast(0L)
                 if (remainingSec in 1L..60L && warningSentForCycleId != cycle.id) {
                     warningSentForCycleId = cycle.id
@@ -143,21 +157,24 @@ class AppLockMonitorService : Service() {
                         )
                     )
                 }
+            }
 
-                if (PermissionHelper.hasUsageStatsAccess(this) && blockedPackages.isNotEmpty()) {
-                    val foregroundPkg = queryForegroundPackage(now)
-                    if (foregroundPkg != null) {
-                        lastDetectedPackage = foregroundPkg
-                    }
-                    val activePkg = lastDetectedPackage
-                    if (activePkg != null &&
-                        activePkg != packageName &&
-                        blockedPackages.contains(activePkg) &&
-                        now - lastShieldLaunchMillis > 1600L
-                    ) {
-                        lastShieldLaunchMillis = now
-                        launchLockShield(activePkg, cycle)
-                    }
+            if (cycle.state != CycleState.REWARD_ACTIVE &&
+                PermissionHelper.hasUsageStatsAccess(this) &&
+                blockedPackages.isNotEmpty()
+            ) {
+                val foregroundPkg = queryForegroundPackage(now)
+                if (foregroundPkg != null) {
+                    lastDetectedPackage = foregroundPkg
+                }
+                val activePkg = lastDetectedPackage
+                if (activePkg != null &&
+                    activePkg != packageName &&
+                    blockedPackages.contains(activePkg) &&
+                    now - lastShieldLaunchMillis > 1600L
+                ) {
+                    lastShieldLaunchMillis = now
+                    launchLockShield(activePkg, cycle, settings)
                 }
             }
 
@@ -182,14 +199,19 @@ class AppLockMonitorService : Service() {
         return latestPkg
     }
 
-    private fun launchLockShield(blockedPackage: String, cycle: BlockCycleEntity) {
+    private fun launchLockShield(
+        blockedPackage: String,
+        cycle: BlockCycleEntity,
+        settings: com.example.data.UserSettings
+    ) {
         val appLabel = SocialAppCatalog.resolveAppLabel(this, blockedPackage)
+        val bankedSec = (cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds).coerceAtLeast(0)
         val intent = Intent(this, LockShieldActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(LockShieldActivity.EXTRA_APP_LABEL, appLabel)
-            putExtra(LockShieldActivity.EXTRA_FOCUSED_SECONDS, cycle.focusedSeconds)
-            putExtra(LockShieldActivity.EXTRA_REQUIRED_SECONDS, cycle.requiredFocusSeconds)
-            putExtra(LockShieldActivity.EXTRA_WINDOW_END_MILLIS, cycle.windowEndMillis)
+            putExtra(LockShieldActivity.EXTRA_BANKED_REWARD_SECONDS, bankedSec)
+            putExtra(LockShieldActivity.EXTRA_MAX_CUMULATIVE_SECONDS, settings.maxCumulativeRewardMinutes * 60)
+            putExtra(LockShieldActivity.EXTRA_RATIO_DENOMINATOR, settings.rewardRatioDenominator)
         }
         runCatching { startActivity(intent) }
     }

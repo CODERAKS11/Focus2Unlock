@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">FaceDown</string>
+    <string name="app_name">Focus2Unlock</string>
     <string name="nav_focus">Focus</string>
     <string name="nav_journal">Journal</string>
     <string name="nav_settings">Settings</string>
@@ -12,7 +12,7 @@
     <string name="cd_delete_session">Delete session</string>
     <string name="cd_decrease_minutes">Decrease duration by 5 minutes</string>
     <string name="cd_increase_minutes">Increase duration by 5 minutes</string>
-    <string name="cd_app_emblem">FaceDown emblem</string>
+    <string name="cd_app_emblem">Focus2Unlock emblem</string>
 
     <string name="sensor_status_ready">Flip ready</string>
     <string name="sensor_status_face_down">Face down</string>
@@ -72,6 +72,43 @@
     <string name="guide_step_2_desc">Hold it flat for a second until you feel the gentle pulse.</string>
     <string name="guide_step_3_title">Stay uninterrupted</string>
     <string name="guide_step_3_desc">Lifting early triggers a short grace timer before ending your streak.</string>
+
+    <!-- Animated Onboarding & Initial Setup -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Continue</string>
+    <string name="onboarding_finish">Start Focusing</string>
+    <string name="onboarding_slide_1_badge">FLIP RITUAL</string>
+    <string name="onboarding_slide_1_title">Flip to Lock In</string>
+    <string name="onboarding_slide_1_desc">Tap Focus and turn your phone face down within 5 seconds. The display turns off while your timer keeps running safely in the background.</string>
+    <string name="onboarding_slide_1_chip">5s flip window · Auto display lock</string>
+    <string name="onboarding_slide_2_badge">REWARD BANK</string>
+    <string name="onboarding_slide_2_title">Focus to Unlock Socials</string>
+    <string name="onboarding_slide_2_desc">Social apps stay locked until you earn break time. Every completed session builds your cumulative reward bank—no annoying 2-hour resets.</string>
+    <string name="onboarding_slide_2_chip">Ratio 1/5–1/10 · Capped bank</string>
+    <string name="onboarding_slide_3_badge">EXAM DISCIPLINE</string>
+    <string name="onboarding_slide_3_title">Built for Deep Momentum</string>
+    <string name="onboarding_slide_3_desc">Lift mid-session and a 5-second prompt keeps you accountable. Track daily streaks and focused time right from two home-screen widgets.</string>
+    <string name="onboarding_slide_3_chip">5s lift guard · Streak widgets</string>
+    <string name="onboarding_setup_badge">QUICK SETUP</string>
+    <string name="onboarding_setup_title">Tune Your Focus Rules</string>
+    <string name="onboarding_setup_desc">Set your reward limits, pick social apps to lock, and enable permissions. Everything stays 100% on your device.</string>
+    <string name="onboarding_setup_apps_title">Social apps to lock</string>
+    <string name="onboarding_setup_apps_count">%1$d apps selected</string>
+    <string name="onboarding_setup_apps_none">Tap Choose to pick distracting apps</string>
+    <string name="onboarding_setup_permissions_title">Recommended permissions</string>
+    <string name="onboarding_perm_active">Active</string>
+    <string name="onboarding_perm_grant">Allow</string>
+    <string name="onboarding_perm_usage_title">Usage Access</string>
+    <string name="onboarding_perm_usage_desc">Detects when a locked social app opens</string>
+    <string name="onboarding_perm_overlay_title">Display Over Apps</string>
+    <string name="onboarding_perm_overlay_desc">Shows the calm strict lock shield</string>
+    <string name="onboarding_perm_admin_title">Screen Lock on Flip</string>
+    <string name="onboarding_perm_admin_desc">Optional · Turns screen off immediately on flip</string>
+    <string name="onboarding_perm_notif_title">Completion Alerts</string>
+    <string name="onboarding_perm_notif_desc">Optional · Quiet alert when focus finishes</string>
+    <string name="cd_guide_reward_bank">Smoke-glass hourglass filled with glowing golden sand beside an unlocked obsidian padlock</string>
+    <string name="cd_guide_exam_streak">Ascending dark obsidian stone steps beneath a radiant amber orbital sphere</string>
+    <string name="action_choose">Choose</string>
 
     <string name="journal_title">Journal</string>
     <string name="journal_subtitle">Your quiet momentum</string>
@@ -143,11 +180,11 @@
     <string name="label_session_saved_note">Saved to Journal</string>
     <string name="label_today">Today</string>
 
-    <!-- Recurring Social Lock & Reward Economy -->
+    <!-- Cumulative Social Lock & Reward Bank -->
     <string name="cycle_banner_locked_title">Socials locked</string>
-    <string name="cycle_banner_locked_sub">Focus %1$dm more to unlock · Resets in %2$s</string>
-    <string name="cycle_banner_ready_title">Reward ready · %1$dm</string>
-    <string name="cycle_banner_ready_sub">Earned via focus (max %1$dm per pass)</string>
+    <string name="cycle_banner_locked_sub">Earn reward at %1$s ratio · Bank %2$dm / %3$dm</string>
+    <string name="cycle_banner_ready_title">Reward banked · %1$dm</string>
+    <string name="cycle_banner_ready_sub">Bank cap %1$dm · Max %2$dm per pass</string>
     <string name="cycle_banner_active_title">Reward active · %1$s</string>
     <string name="cycle_banner_active_sub">Social apps unlocked until timer ends</string>
     <string name="cycle_banner_daily_cap">Daily reward cap reached</string>
@@ -165,14 +202,14 @@
 
     <!-- Strict Lock Shield -->
     <string name="shield_title">%1$s is locked</string>
-    <string name="shield_subtitle">Locked until you complete your focus target for this cycle. No early unlock in strict mode.</string>
-    <string name="shield_progress_label">%1$dm / %2$dm focused</string>
-    <string name="shield_cycle_reset">Cycle resets in %1$s</string>
+    <string name="shield_subtitle">Locked until you earn reward time by focusing. No early unlock in strict mode.</string>
+    <string name="shield_progress_label">Banked reward: %1$dm / %2$dm</string>
+    <string name="shield_cycle_reset">Earn reward at %1$s of focus time</string>
     <string name="shield_strict_badge">STRICT EXAM LOCK</string>
 
     <!-- Prominent Disclosure -->
     <string name="disclosure_title">How app locking works</string>
-    <string name="disclosure_body">FaceDown uses Usage Access and Display Over Other Apps solely on your device to detect when a selected social app opens during a locked cycle and measure your capped reward timer. No app usage data ever leaves your phone.</string>
+    <string name="disclosure_body">Focus2Unlock uses Usage Access and Display Over Other Apps solely on your device to detect when a selected social app opens while locked and measure your capped reward timer. No app usage data ever leaves your phone.</string>
     <string name="disclosure_usage_title">Usage Access</string>
     <string name="disclosure_usage_desc_granted">Active — detects blocked apps locally</string>
     <string name="disclosure_usage_desc_needed">Required to detect blocked social apps</string>
@@ -182,10 +219,12 @@
 
     <!-- Settings: Lock & Reward Rules -->
     <string name="settings_section_lock">Social Lock &amp; Rewards</string>
-    <string name="settings_guard_locked_note">Rules locked during active cycle — unlock to weaken limits</string>
-    <string name="settings_cycle_length">Recurring cycle length</string>
-    <string name="settings_required_focus">Focus required per cycle</string>
-    <string name="settings_reward_ratio">Reward earned per focus block</string>
+    <string name="settings_guard_locked_note">Rules locked while reward bank is empty — earn reward to loosen limits</string>
+    <string name="settings_max_cumulative_reward">Max cumulative reward</string>
+    <string name="settings_max_cumulative_reward_desc">Total reward time you can bank before it stops growing</string>
+    <string name="settings_required_focus">Default focus target</string>
+    <string name="settings_reward_ratio">Reward ratio (reward : focus)</string>
+    <string name="settings_reward_ratio_desc">1 min reward per %1$d min focused (25m focus → %2$s)</string>
     <string name="settings_max_reward_pass">Max reward per pass</string>
     <string name="settings_max_reward_day">Max reward per day</string>
     <string name="settings_blocked_apps">Blocked social apps</string>
@@ -197,7 +236,7 @@
     <string name="app_picker_search">Search installed apps…</string>
     <string name="app_picker_empty">No matching apps found</string>
     <string name="app_picker_social_tag">Social</string>
-    <string name="app_picker_locked_guard">Removing apps is paused until this cycle unlocks</string>
+    <string name="app_picker_locked_guard">Removing apps is paused while your reward bank is empty</string>
 
     <!-- Home-Screen Widgets -->
     <string name="settings_section_widgets">Home-Screen Widgets</string>
@@ -216,7 +255,7 @@
     <string name="widget_state_reward_active">Reward on</string>
     <string name="snackbar_widget_pin_requested">Check your home screen to place the widget</string>
     <string name="snackbar_widget_pin_unsupported">Long-press your home screen to add widgets</string>
-    <string name="snackbar_rule_guard_active">Unlock the current cycle to loosen this rule</string>
+    <string name="snackbar_rule_guard_active">Earn reward time before loosening this rule</string>
 
     <!-- Foreground Monitor Service Notifications -->
     <string name="monitor_channel_name">Study Lock Status</string>
@@ -227,4 +266,30 @@
     <string name="monitor_reward_body">Blocked apps will re-lock automatically</string>
     <string name="monitor_warning_title">1 minute of reward left</string>
     <string name="monitor_warning_body">Wrap up — social apps lock again in 60s</string>
+    <string name="monitor_focus_running_title">Focusing · %1$s left</string>
+    <string name="monitor_focus_running_body">Timer runs in background while display is off</string>
+
+    <!-- 5s Flip-Wait & Lift Confirmation -->
+    <string name="waiting_flip_title">Flip face down · %1$ds</string>
+    <string name="waiting_flip_subtitle">Place your phone face down within 5 seconds to lock in.</string>
+    <string name="snackbar_not_flipped_cancelled">Not flipped in 5s — focus ended</string>
+    <string name="dialog_lifted_title">Phone lifted</string>
+    <string name="dialog_lifted_remaining">%1$s remaining in this focus session</string>
+    <string name="dialog_lifted_question">Do you want to end your focus session now?</string>
+    <string name="dialog_lifted_auto_end">Ending automatically in %1$ds</string>
+    <string name="snackbar_lift_timeout_ended">No response in 5s — focus ended</string>
+    <string name="action_end_focus">End Focus</string>
+
+    <!-- Screen Lock on Flip & Publishing Privacy -->
+    <string name="device_admin_label">Focus2Unlock Screen Lock</string>
+    <string name="device_admin_explanation">Used only to lock your phone and turn off the display immediately when you flip it face down to start a focus session. Focus2Unlock never wipes data or changes passwords.</string>
+    <string name="settings_lock_screen_flip">Lock &amp; turn off screen on flip</string>
+    <string name="settings_lock_screen_flip_enabled">Locks phone instantly while timer keeps running in background</string>
+    <string name="settings_lock_screen_flip_needs_admin">Enable optional screen-lock permission to auto-lock on flip</string>
+    <string name="action_disable_admin">Remove</string>
+    <string name="action_enable_admin">Enable</string>
+    <string name="settings_section_privacy">Privacy &amp; Publishing</string>
+    <string name="settings_privacy_title">100% On-Device Data</string>
+    <string name="settings_privacy_desc">Focus sessions, streaks, blocked app choices, and tilt readings stay strictly on your phone. No account, ads, or cloud tracking.</string>
+    <string name="label_version_format">Version %1$s</string>
 </resources>

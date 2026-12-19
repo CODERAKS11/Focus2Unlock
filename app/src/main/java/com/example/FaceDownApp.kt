@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import com.example.data.ActiveSessionStore
 import com.example.data.AppDatabase
 import com.example.data.FocusRepository
 import com.example.data.UserPreferencesRepository
@@ -12,6 +13,8 @@ class FaceDownApp : Application() {
     lateinit var focusRepository: FocusRepository
         private set
     lateinit var preferencesRepository: UserPreferencesRepository
+        private set
+    lateinit var activeSessionStore: ActiveSessionStore
         private set
     lateinit var flipSensorMonitor: FlipSensorMonitor
         private set
@@ -27,6 +30,7 @@ class FaceDownApp : Application() {
             blockedAppDao = db.blockedAppDao()
         )
         preferencesRepository = UserPreferencesRepository(this)
+        activeSessionStore = ActiveSessionStore(this)
         flipSensorMonitor = FlipSensorMonitor(this)
         feedbackManager = FeedbackManager(this).also {
             it.createNotificationChannel()

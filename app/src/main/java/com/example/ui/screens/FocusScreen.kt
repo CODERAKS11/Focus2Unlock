@@ -88,6 +88,8 @@ fun FocusScreen(
     onStartFlippedZen: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
+    onCancelWaitingForFlip: () -> Unit,
+    onKeepFocusingFromLift: () -> Unit,
     onRequestEndEarly: () -> Unit,
     onConfirmEndEarly: () -> Unit,
     onDismissEndEarly: () -> Unit,
@@ -145,6 +147,7 @@ fun FocusScreen(
             Spacer(Modifier.height(10.dp))
 
             val subtitleRes = when {
+                uiState.phase is SessionPhase.WaitingForFlip -> R.string.waiting_flip_subtitle
                 uiState.phase is SessionPhase.HoldingToStart -> R.string.focus_subtitle_holding
                 uiState.phase is SessionPhase.Running -> R.string.focus_subtitle_running
                 uiState.phase is SessionPhase.GraceWarning -> R.string.focus_subtitle_grace
@@ -163,40 +166,114 @@ fun FocusScreen(
 
             Spacer(Modifier.height(22.dp))
 
+            val controlKey = when {
+                uiState.phase is SessionPhase.Completed -> 3
+                uiState.phase is SessionPhase.WaitingForFlip -> 2
+                uiState.isSessionActive -> 1
+                else -> 0
+            }
+
             AnimatedContent(
-                targetState = uiState.isSessionActive to (uiState.phase is SessionPhase.Completed),
+                targetState = controlKey,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "focus_controls_transition"
-            ) { (active, completed) ->
-                when {
-                    completed -> {
-                        CompletedControls(onFocusAgain = onResetAfterComplete)
-                    }
-
-                    active -> {
-                        ActiveSessionControls(
-                            phase = uiState.phase,
-                            onPause = onPause,
-                            onResume = onResume,
-                            onEnterZen = onEnterZenOverlay,
-                            onRequestEndEarly = onRequestEndEarly
-                        )
-                    }
-
-                    else -> {
-                        IdleSetupControls(
-                            selectedTag = uiState.selectedTag,
-                            selectedDurationMinutes = uiState.selectedDurationMinutes,
-                            onSelectTag = onSelectTag,
-                            onSelectDuration = onSelectDuration,
-                            onOpenDurationSheet = onOpenDurationSheet,
-                            onStartManual = onStartManual,
-                            onStartFlippedZen = onStartFlippedZen
-                        )
-                    }
+            ) { key ->
+                when (key) {
+                    3 -> CompletedControls(onFocusAgain = onResetAfterComplete)
+                    2 -> WaitingForFlipControls(
+                        onFlipNow = onStartFlippedZen,
+                        onCancel = onCancelWaitingForFlip
+                    )
+                    1 -> ActiveSessionControls(
+                        phase = uiState.phase,
+                        onPause = onPause,
+                        onResume = onResume,
+                        onEnterZen = onEnterZenOverlay,
+                        onRequestEndEarly = onRequestEndEarly
+                    )
+                    else -> IdleSetupControls(
+                        selectedTag = uiState.selectedTag,
+                        selectedDurationMinutes = uiState.selectedDurationMinutes,
+                        onSelectTag = onSelectTag,
+                        onSelectDuration = onSelectDuration,
+                        onOpenDurationSheet = onOpenDurationSheet,
+                        onStartManual = onStartManual,
+                        onStartFlippedZen = onStartFlippedZen
+                    )
                 }
             }
         }
+    }
+
+    if (uiState.showLiftedConfirmDialog) {
+        val leftFormatted = com.example.ui.components.formatCountdown(uiState.remainingSeconds)
+        AlertDialog(
+            onDismissRequest = onKeepFocusingFromLift,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = stringResource(R.string.dialog_lifted_title),
+                    style = MaterialTheme.typography.headlineMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.dialog_lifted_remaining, leftFormatted),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.dialog_lifted_question),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.dialog_lifted_auto_end, uiState.liftedCountdownSeconds),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    LinearProgressIndicator(
+                        progress = { uiState.liftedCountdownFraction.coerceIn(0f, 1f) },
+                        color = MaterialTheme.colorScheme.error,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .testTag("lifted_countdown_bar")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onKeepFocusingFromLift,
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("lifted_keep_focusing_button")
+                ) {
+                    Text(text = stringResource(R.string.action_keep_focusing))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onConfirmEndEarly,
+                    modifier = Modifier.testTag("lifted_end_focus_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_end_focus),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        )
     }
 
     if (uiState.showEndEarlyDialog) {
@@ -675,6 +752,52 @@ private fun ActiveSessionControls(
 }
 
 @Composable
+private fun WaitingForFlipControls(
+    onFlipNow: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedButton(
+            onClick = onCancel,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .weight(1f)
+                .height(54.dp)
+                .testTag("cancel_flip_wait_button")
+        ) {
+            Text(
+                text = stringResource(R.string.action_cancel),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Button(
+            onClick = onFlipNow,
+            shape = CircleShape,
+            modifier = Modifier
+                .weight(1f)
+                .height(54.dp)
+                .testTag("flip_now_confirm_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ScreenRotation,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.action_simulate_flip),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompletedControls(onFocusAgain: () -> Unit) {
     Button(
         onClick = onFocusAgain,
@@ -704,11 +827,12 @@ fun ZenFocusOverlay(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val blackout = uiState.isDisplayBlackedOut
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF050608))
+            .background(if (blackout) Color.Black else Color(0xFF050608))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -716,29 +840,31 @@ fun ZenFocusOverlay(
             )
             .testTag("zen_focus_overlay")
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(28.dp)
-        ) {
-            FocusDial(
-                progress = uiState.dialProgress,
-                remainingSeconds = uiState.remainingSeconds,
-                phase = uiState.phase,
-                tagLabel = stringResource(uiState.selectedTag.labelRes),
-                isZenMode = true
-            )
-            Spacer(Modifier.height(36.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xFF14161B)
+        if (!blackout) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(28.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.label_zen_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF7B7E88),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                FocusDial(
+                    progress = uiState.dialProgress,
+                    remainingSeconds = uiState.remainingSeconds,
+                    phase = uiState.phase,
+                    tagLabel = stringResource(uiState.selectedTag.labelRes),
+                    isZenMode = true
                 )
+                Spacer(Modifier.height(36.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF14161B)
+                ) {
+                    Text(
+                        text = stringResource(R.string.label_zen_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF7B7E88),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
     }
@@ -754,13 +880,12 @@ private fun SocialLockBanner(
     val cycle = uiState.currentCycle
     val state = cycle?.state ?: CycleState.LOCKED
     val needsPermissions = !uiState.hasUsageStatsAccess || !uiState.hasOverlayPermission
-    val neededMin = if (cycle != null) {
-        ((cycle.requiredFocusSeconds - cycle.focusedSeconds) / 60).coerceAtLeast(0)
-    } else uiState.settings.requiredFocusMinutes
     val rewardAvailableMin = if (cycle != null) {
         ((cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds) / 60).coerceAtLeast(0)
     } else 0
-    val cycleResetStr = formatCycleCountdown(uiState.cycleRemainingSeconds)
+    val maxBankMin = uiState.settings.maxCumulativeRewardMinutes.coerceAtLeast(1)
+    val bankProgress = (rewardAvailableMin.toFloat() / maxBankMin.toFloat()).coerceIn(0f, 1f)
+    val ratioLabel = "1/${uiState.settings.rewardRatioDenominator}"
     val rewardLeftStr = formatRewardCountdown(uiState.rewardRemainingSeconds)
 
     val containerColor = when (state) {
@@ -810,9 +935,15 @@ private fun SocialLockBanner(
                             CycleState.REWARD_ACTIVE -> stringResource(R.string.cycle_banner_active_sub)
                             CycleState.REWARD_READY -> stringResource(
                                 R.string.cycle_banner_ready_sub,
+                                uiState.settings.maxCumulativeRewardMinutes,
                                 uiState.settings.maxRewardPerPassMinutes
                             )
-                            else -> stringResource(R.string.cycle_banner_locked_sub, neededMin, cycleResetStr)
+                            else -> stringResource(
+                                R.string.cycle_banner_locked_sub,
+                                ratioLabel,
+                                rewardAvailableMin,
+                                uiState.settings.maxCumulativeRewardMinutes
+                            )
                         }
                         Text(
                             text = title,
@@ -881,10 +1012,10 @@ private fun SocialLockBanner(
                 }
             }
 
-            if (state == CycleState.LOCKED && cycle != null) {
+            if (state != CycleState.REWARD_ACTIVE && cycle != null) {
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
-                    progress = { cycle.progressFraction },
+                    progress = { bankProgress },
                     color = accentColor,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     strokeCap = StrokeCap.Round,
@@ -896,13 +1027,6 @@ private fun SocialLockBanner(
             }
         }
     }
-}
-
-private fun formatCycleCountdown(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    val h = safe / 3600L
-    val m = (safe % 3600L) / 60L
-    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
 private fun formatRewardCountdown(seconds: Long): String {

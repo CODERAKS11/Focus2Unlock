@@ -34,13 +34,17 @@ class FocusRepository(
 
     suspend fun ensureCurrentCycle(
         settings: UserSettings,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        onRewardConsumed: suspend (Int) -> Unit = {}
     ): BlockCycleEntity {
         val existing = cycleDao.getLatestCycleOnce()
         return when (val result = CycleAndRewardEngine.reconcileCycle(existing, nowMillis)) {
             is CycleReconcileResult.Unchanged -> result.cycle
             is CycleReconcileResult.Updated -> {
                 cycleDao.update(result.cycle)
+                if (result.rewardConsumedSeconds > 0) {
+                    onRewardConsumed(result.rewardConsumedSeconds)
+                }
                 result.cycle
             }
             CycleReconcileResult.NeedsNewCycle -> {

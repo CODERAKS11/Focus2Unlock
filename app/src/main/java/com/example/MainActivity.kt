@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.PermissionHelper
 import com.example.ui.AppDestination
 import com.example.ui.FocusEvent
@@ -57,9 +58,9 @@ import com.example.ui.FocusViewModel
 import com.example.ui.components.BlockedAppsSheet
 import com.example.ui.components.DisclosureSheet
 import com.example.ui.components.DurationPickerSheet
-import com.example.ui.components.FlipGuideSheet
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.JournalScreen
+import com.example.ui.screens.OnboardingFlow
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ZenFocusOverlay
 import com.example.ui.theme.FaceDownTheme
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
             application = app,
             focusRepository = app.focusRepository,
             preferencesRepository = app.preferencesRepository,
+            activeSessionStore = app.activeSessionStore,
             sensorMonitor = app.flipSensorMonitor,
             feedbackManager = app.feedbackManager
         )
@@ -127,15 +129,24 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            DisposableEffect(uiState.isSessionActive, uiState.isZenOverlayVisible, uiState.settings.zenDimEnabled) {
+            DisposableEffect(
+                uiState.isSessionActive,
+                uiState.isZenOverlayVisible,
+                uiState.isDisplayBlackedOut,
+                uiState.settings.zenDimEnabled
+            ) {
                 val lp = window.attributes
-                if (uiState.isSessionActive && uiState.settings.zenDimEnabled) {
+                // Clear FLAG_KEEP_SCREEN_ON whenever display blackout is active so the hardware panel can sleep & turn off.
+                if (uiState.isSessionActive && uiState.settings.zenDimEnabled && !uiState.isDisplayBlackedOut) {
                     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                lp.screenBrightness = if (uiState.isZenOverlayVisible) 0.08f
-                else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                lp.screenBrightness = when {
+                    uiState.isDisplayBlackedOut -> 0.0f
+                    uiState.isZenOverlayVisible -> 0.08f
+                    else -> android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
                 window.attributes = lp
                 onDispose {
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -265,10 +276,12 @@ class MainActivity : ComponentActivity() {
                                             onSelectTag = viewModel::selectTag,
                                             onSelectDuration = viewModel::selectDuration,
                                             onOpenDurationSheet = viewModel::openDurationSheet,
-                                            onStartManual = { viewModel.startSession(byFlip = false) },
+                                            onStartManual = viewModel::onStartFocusClicked,
                                             onStartFlippedZen = { viewModel.startSession(byFlip = true) },
                                             onPause = viewModel::pauseSession,
                                             onResume = viewModel::resumeSession,
+                                            onCancelWaitingForFlip = { viewModel.cancelWaitingForFlip(timedOut = false) },
+                                            onKeepFocusingFromLift = viewModel::keepFocusingFromLift,
                                             onRequestEndEarly = viewModel::requestEndEarly,
                                             onConfirmEndEarly = viewModel::finishSessionEarly,
                                             onDismissEndEarly = viewModel::dismissEndEarlyDialog,
@@ -288,9 +301,9 @@ class MainActivity : ComponentActivity() {
 
                                         AppDestination.SETTINGS -> SettingsScreen(
                                             uiState = uiState,
-                                            onSetCycleDuration = viewModel::setCycleDuration,
+                                            onSetMaxCumulativeReward = viewModel::setMaxCumulativeReward,
                                             onSetRequiredFocus = viewModel::setRequiredFocus,
-                                            onSetRewardPerBlock = viewModel::setRewardPerBlock,
+                                            onSetRewardRatioDenominator = viewModel::setRewardRatioDenominator,
                                             onSetMaxRewardPerPass = viewModel::setMaxRewardPerPass,
                                             onSetMaxRewardPerDay = viewModel::setMaxRewardPerDay,
                                             onSetStrictRuleGuard = viewModel::setStrictRuleGuard,
@@ -303,6 +316,11 @@ class MainActivity : ComponentActivity() {
                                                 viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinFocusedTodayWidget(context))
                                             },
                                             onSetFlipToStart = viewModel::setFlipToStart,
+                                            onSetLockScreenOnFlip = viewModel::setLockScreenOnFlip,
+                                            onEnableLockAdmin = {
+                                                runCatching { startActivity(FocusDeviceAdminReceiver.createEnableIntent(context)) }
+                                            },
+                                            onRemoveLockAdmin = viewModel::removeLockAdminPermission,
                                             onSetProximityCheck = viewModel::setProximityCheck,
                                             onSetGracePeriod = viewModel::setGracePeriodSeconds,
                                             onSetHaptics = viewModel::setHaptics,
@@ -339,8 +357,31 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    if (uiState.showGuideSheet) {
-                        FlipGuideSheet(onDismiss = viewModel::dismissGuideSheet)
+                    AnimatedVisibility(
+                        visible = uiState.showGuideSheet,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        OnboardingFlow(
+                            uiState = uiState,
+                            isInitialSetup = uiState.isInitialSetupFlow,
+                            onSetMaxCumulativeReward = viewModel::setMaxCumulativeReward,
+                            onSetRewardRatioDenominator = viewModel::setRewardRatioDenominator,
+                            onOpenBlockedApps = viewModel::openBlockedAppsSheet,
+                            onGrantUsageStats = {
+                                runCatching { startActivity(PermissionHelper.createUsageAccessIntent()) }
+                            },
+                            onGrantOverlay = {
+                                runCatching { startActivity(PermissionHelper.createOverlaySettingsIntent(context)) }
+                            },
+                            onEnableLockAdmin = {
+                                runCatching { startActivity(FocusDeviceAdminReceiver.createEnableIntent(context)) }
+                            },
+                            onSetNotifications = viewModel::setNotifications,
+                            onNotificationsDenied = viewModel::notifyNotificationsDenied,
+                            onFinish = viewModel::dismissGuideSheet
+                        )
                     }
 
                     if (uiState.showDisclosureSheet) {
@@ -360,7 +401,7 @@ class MainActivity : ComponentActivity() {
                     if (uiState.showBlockedAppsSheet) {
                         BlockedAppsSheet(
                             installedApps = uiState.installedApps,
-                            isRuleGuardLocked = uiState.isRuleGuardLocked,
+                            isRuleGuardLocked = uiState.isRuleGuardLocked && !uiState.isInitialSetupFlow,
                             onToggleApp = viewModel::toggleBlockedApp,
                             onDismiss = viewModel::dismissBlockedAppsSheet
                         )

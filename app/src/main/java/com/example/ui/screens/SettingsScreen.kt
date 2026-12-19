@@ -73,17 +73,17 @@ import kotlin.math.atan2
 
 private val GRACE_OPTIONS = listOf(0, 5, 10, 15)
 private val DEFAULT_DURATION_OPTIONS = listOf(15, 25, 45, 60)
-private val CYCLE_DURATION_OPTIONS = listOf(60, 120, 180, 240)
-private val REWARD_RATIO_OPTIONS = listOf(3, 5, 8, 10)
+private val MAX_CUMULATIVE_OPTIONS = listOf(15, 20, 30, 45, 60)
+private val REWARD_RATIO_OPTIONS = listOf(5, 6, 7, 8, 9, 10)
 private val MAX_PASS_OPTIONS = listOf(5, 10, 15, 20, 30)
 private val MAX_DAY_OPTIONS = listOf(20, 30, 45, 60, 90)
 
 @Composable
 fun SettingsScreen(
     uiState: FocusUiState,
-    onSetCycleDuration: (Int) -> Unit,
+    onSetMaxCumulativeReward: (Int) -> Unit,
     onSetRequiredFocus: (Int) -> Unit,
-    onSetRewardPerBlock: (Int) -> Unit,
+    onSetRewardRatioDenominator: (Int) -> Unit,
     onSetMaxRewardPerPass: (Int) -> Unit,
     onSetMaxRewardPerDay: (Int) -> Unit,
     onSetStrictRuleGuard: (Boolean) -> Unit,
@@ -92,6 +92,9 @@ fun SettingsScreen(
     onPinStreakWidget: () -> Unit,
     onPinTodayWidget: () -> Unit,
     onSetFlipToStart: (Boolean) -> Unit,
+    onSetLockScreenOnFlip: (Boolean) -> Unit,
+    onEnableLockAdmin: () -> Unit,
+    onRemoveLockAdmin: () -> Unit,
     onSetProximityCheck: (Boolean) -> Unit,
     onSetGracePeriod: (Int) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
@@ -198,12 +201,33 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                     ChipOptionRow(
-                        title = stringResource(R.string.settings_cycle_length),
-                        options = CYCLE_DURATION_OPTIONS,
-                        selected = settings.cycleDurationMinutes,
-                        labelFor = { "${it / 60}h" },
-                        onSelect = onSetCycleDuration,
-                        testTagPrefix = "cycle_chip"
+                        title = stringResource(R.string.settings_max_cumulative_reward),
+                        subtitle = stringResource(R.string.settings_max_cumulative_reward_desc),
+                        options = MAX_CUMULATIVE_OPTIONS,
+                        selected = settings.maxCumulativeRewardMinutes,
+                        labelFor = { "${it}m" },
+                        onSelect = onSetMaxCumulativeReward,
+                        testTagPrefix = "max_cumulative_chip"
+                    )
+                    GroupDivider()
+                    val sampleRewardSec = (25 * 60) / settings.rewardRatioDenominator.coerceIn(5, 10)
+                    val sampleRewardLabel = if (sampleRewardSec % 60 == 0) {
+                        "${sampleRewardSec / 60}m"
+                    } else {
+                        "${sampleRewardSec / 60}m ${sampleRewardSec % 60}s"
+                    }
+                    ChipOptionRow(
+                        title = stringResource(R.string.settings_reward_ratio),
+                        subtitle = stringResource(
+                            R.string.settings_reward_ratio_desc,
+                            settings.rewardRatioDenominator,
+                            sampleRewardLabel
+                        ),
+                        options = REWARD_RATIO_OPTIONS,
+                        selected = settings.rewardRatioDenominator,
+                        labelFor = { "1/$it" },
+                        onSelect = onSetRewardRatioDenominator,
+                        testTagPrefix = "reward_ratio_chip"
                     )
                     GroupDivider()
                     ChipOptionRow(
@@ -213,15 +237,6 @@ fun SettingsScreen(
                         labelFor = { "${it}m" },
                         onSelect = onSetRequiredFocus,
                         testTagPrefix = "req_focus_chip"
-                    )
-                    GroupDivider()
-                    ChipOptionRow(
-                        title = stringResource(R.string.settings_reward_ratio),
-                        options = REWARD_RATIO_OPTIONS,
-                        selected = settings.rewardMinutesPerFocusBlock,
-                        labelFor = { "${it}m" },
-                        onSelect = onSetRewardPerBlock,
-                        testTagPrefix = "reward_ratio_chip"
                     )
                     GroupDivider()
                     ChipOptionRow(
@@ -285,6 +300,36 @@ fun SettingsScreen(
                         onCheckedChange = onSetFlipToStart,
                         testTag = "switch_flip_to_start"
                     )
+                    GroupDivider()
+                    if (uiState.hasLockAdminPermission) {
+                        ToggleSettingRow(
+                            icon = Icons.Rounded.Lock,
+                            title = stringResource(R.string.settings_lock_screen_flip),
+                            subtitle = stringResource(R.string.settings_lock_screen_flip_enabled),
+                            checked = settings.lockScreenOnFlipEnabled,
+                            onCheckedChange = onSetLockScreenOnFlip,
+                            testTag = "switch_lock_screen_flip"
+                        )
+                        GroupDivider()
+                        ActionSettingRow(
+                            icon = Icons.Rounded.Shield,
+                            title = stringResource(R.string.device_admin_label),
+                            subtitle = stringResource(R.string.settings_lock_screen_flip_enabled),
+                            actionLabel = stringResource(R.string.action_disable_admin),
+                            onAction = onRemoveLockAdmin,
+                            destructive = true,
+                            testTag = "remove_lock_admin_button"
+                        )
+                    } else {
+                        ActionSettingRow(
+                            icon = Icons.Rounded.Lock,
+                            title = stringResource(R.string.settings_lock_screen_flip),
+                            subtitle = stringResource(R.string.settings_lock_screen_flip_needs_admin),
+                            actionLabel = stringResource(R.string.action_enable_admin),
+                            onAction = onEnableLockAdmin,
+                            testTag = "enable_lock_admin_button"
+                        )
+                    }
                     GroupDivider()
                     ToggleSettingRow(
                         icon = Icons.Rounded.NearMe,
@@ -422,6 +467,34 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            item(key = "privacy_section") {
+                SettingsGroupCard(title = stringResource(R.string.settings_section_privacy)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_privacy_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_privacy_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.label_version_format, com.example.BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

@@ -72,13 +72,14 @@ data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val hasSeenGuide: Boolean = false,
     val hasSeenDisclosure: Boolean = false,
-    // Recurring exam-prep social lock & reward economy
-    val cycleDurationMinutes: Int = 120,
+    // Cumulative exam-prep social lock & ratio-based reward bank
     val requiredFocusMinutes: Int = 25,
-    val rewardMinutesPerFocusBlock: Int = 5,
+    val rewardRatioDenominator: Int = 5, // 1/5 .. 1/10 (1 min reward per X min focused)
+    val maxCumulativeRewardMinutes: Int = 30,
     val maxRewardPerPassMinutes: Int = 15,
     val maxRewardPerDayMinutes: Int = 45,
-    val strictRuleGuardEnabled: Boolean = true
+    val strictRuleGuardEnabled: Boolean = true,
+    val lockScreenOnFlipEnabled: Boolean = true
 )
 
 data class SensorReading(

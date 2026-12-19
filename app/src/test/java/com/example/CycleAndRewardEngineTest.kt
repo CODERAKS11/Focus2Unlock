@@ -9,83 +9,106 @@ import com.example.data.FocusTag
 import com.example.data.UserSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CycleAndRewardEngineTest {
 
     private val defaultSettings = UserSettings(
-        cycleDurationMinutes = 120,
         requiredFocusMinutes = 25,
-        rewardMinutesPerFocusBlock = 5,
+        rewardRatioDenominator = 5, // 1/5
+        maxCumulativeRewardMinutes = 30,
         maxRewardPerPassMinutes = 15,
         maxRewardPerDayMinutes = 45
     )
 
     @Test
-    fun computeRewardSeconds_respectsRatioAndPerPassCap() {
-        // 1 block (25m) -> 5m reward
+    fun computeSessionRewardSeconds_respectsRatioFromOneFifthToOneTenth() {
+        // 1/5 of 25m = 5m
         assertEquals(
             5 * 60,
-            CycleAndRewardEngine.computeRewardSeconds(25 * 60, defaultSettings, 0)
+            CycleAndRewardEngine.computeSessionRewardSeconds(25 * 60, defaultSettings.copy(rewardRatioDenominator = 5))
         )
-        // Below required block -> 0m reward
-        assertEquals(
-            0,
-            CycleAndRewardEngine.computeRewardSeconds(24 * 60, defaultSettings, 0)
-        )
-        // 4 blocks (100m) -> raw 20m, capped at 15m per pass
-        assertEquals(
-            15 * 60,
-            CycleAndRewardEngine.computeRewardSeconds(100 * 60, defaultSettings, 0)
-        )
-    }
-
-    @Test
-    fun computeRewardSeconds_respectsDailyCap() {
-        // 40m already used out of 45m -> 5m remaining
+        // 1/6 of 30m = 5m
         assertEquals(
             5 * 60,
-            CycleAndRewardEngine.computeRewardSeconds(75 * 60, defaultSettings, 40 * 60)
+            CycleAndRewardEngine.computeSessionRewardSeconds(30 * 60, defaultSettings.copy(rewardRatioDenominator = 6))
         )
-        // Daily cap exhausted -> 0m
+        // 1/10 of 50m = 5m
         assertEquals(
-            0,
-            CycleAndRewardEngine.computeRewardSeconds(50 * 60, defaultSettings, 45 * 60)
+            5 * 60,
+            CycleAndRewardEngine.computeSessionRewardSeconds(50 * 60, defaultSettings.copy(rewardRatioDenominator = 10))
         )
     }
 
     @Test
-    fun applyCompletedFocus_unlocksRewardReadyWhenTargetMet() {
+    fun applyCompletedFocus_accumulatesAndCapsAtMaxCumulativeReward() {
         val start = 1_700_000_000_000L
-        val cycle = CycleAndRewardEngine.createNewCycle(defaultSettings, start)
-        val updated = CycleAndRewardEngine.applyCompletedFocus(cycle, 25 * 60, defaultSettings, 0)
+        var bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start)
 
-        assertEquals(CycleState.REWARD_READY, updated.state)
-        assertEquals(5 * 60, updated.rewardEarnedSeconds)
-        assertEquals(25 * 60, updated.focusedSeconds)
+        // First 50m session at 1/5 -> +10m banked
+        bank = CycleAndRewardEngine.applyCompletedFocus(bank, 50 * 60, defaultSettings, 0)
+        assertEquals(CycleState.REWARD_READY, bank.state)
+        assertEquals(10 * 60, CycleAndRewardEngine.availableRewardSeconds(bank))
+
+        // Second 150m session at 1/5 -> +30m raw, capped at 30m cumulative max bank!
+        bank = CycleAndRewardEngine.applyCompletedFocus(bank, 150 * 60, defaultSettings, 0)
+        assertEquals(30 * 60, CycleAndRewardEngine.availableRewardSeconds(bank))
+        assertEquals(CycleState.REWARD_READY, bank.state)
     }
 
     @Test
-    fun reconcileCycle_relocksWhenRewardExpiresAndRollsOverAfter2Hours() {
+    fun rewardPass_respectsPerPassCapAndPreservesRemainingBank() {
         val start = 1_700_000_000_000L
-        val activeRewardCycle = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
+        val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
+            rewardEarnedSeconds = 20 * 60,
+            stateName = CycleState.REWARD_READY.name
+        )
+
+        // Starting a pass with 20m banked caps the pass at 15m per pass.
+        val active = CycleAndRewardEngine.startRewardPass(bank, defaultSettings, 0, start)
+        assertNotNull(active)
+        assertEquals(CycleState.REWARD_ACTIVE, active!!.state)
+        assertEquals(start + 15 * 60_000L, active.rewardEndsAtMillis)
+
+        // When the 15m pass ends, 5m remains in the bank (REWARD_READY)!
+        val reconciled = CycleAndRewardEngine.reconcileCycle(active, start + 16 * 60_000L)
+        assertTrue(reconciled is CycleReconcileResult.Updated)
+        val updated = (reconciled as CycleReconcileResult.Updated)
+        assertEquals(15 * 60, updated.rewardConsumedSeconds)
+        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds(updated.cycle))
+        assertEquals(CycleState.REWARD_READY, updated.cycle.state)
+    }
+
+    @Test
+    fun endRewardPassEarly_deductsOnlyElapsedSeconds() {
+        val start = 1_700_000_000_000L
+        val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
+            rewardEarnedSeconds = 20 * 60,
+            stateName = CycleState.REWARD_READY.name
+        )
+        val active = CycleAndRewardEngine.startRewardPass(bank, defaultSettings, 0, start)!!
+        val (afterEarlyLock, consumed) = CycleAndRewardEngine.endRewardPassEarly(active, start + 3 * 60_000L)
+
+        assertEquals(3 * 60, consumed)
+        assertEquals(17 * 60, CycleAndRewardEngine.availableRewardSeconds(afterEarlyLock))
+        assertEquals(CycleState.REWARD_READY, afterEarlyLock.state)
+    }
+
+    @Test
+    fun reconcileCycle_neverResetsCumulativeBankAfterTwoHours() {
+        val start = 1_700_000_000_000L
+        val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
             focusedSeconds = 25 * 60,
             rewardEarnedSeconds = 5 * 60,
-            rewardEndsAtMillis = start + 10 * 60_000L,
-            stateName = CycleState.REWARD_ACTIVE.name
+            stateName = CycleState.REWARD_READY.name
         )
 
-        // Reward expired inside same 2-hour window -> immediately locks again
-        val afterReward = CycleAndRewardEngine.reconcileCycle(activeRewardCycle, start + 11 * 60_000L)
-        assertTrue(afterReward is CycleReconcileResult.Updated)
-        val relocked = (afterReward as CycleReconcileResult.Updated).cycle
-        assertEquals(CycleState.LOCKED, relocked.state)
-        assertEquals(5 * 60, relocked.rewardUsedSeconds)
-
-        // Window expired (> 2 hours) -> needs fresh locked cycle
-        val afterWindow = CycleAndRewardEngine.reconcileCycle(relocked, start + 121 * 60_000L)
-        assertTrue(afterWindow is CycleReconcileResult.NeedsNewCycle)
+        // Even 10 hours later, cumulative bank must stay intact.
+        val result = CycleAndRewardEngine.reconcileCycle(bank, start + 10 * 3_600_000L)
+        assertTrue(result is CycleReconcileResult.Unchanged)
+        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds((result as CycleReconcileResult.Unchanged).cycle))
     }
 
     @Test
@@ -102,7 +125,7 @@ class CycleAndRewardEngineTest {
             statusName = FocusStatus.COMPLETED.name,
             triggeredByFlip = true
         )
-        val cycle = CycleAndRewardEngine.createNewCycle(defaultSettings, todayStart).copy(
+        val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, todayStart).copy(
             focusedSeconds = 25 * 60,
             rewardEarnedSeconds = 5 * 60,
             stateName = CycleState.REWARD_READY.name
@@ -110,7 +133,7 @@ class CycleAndRewardEngineTest {
 
         val protectedSnap = CycleAndRewardEngine.computeWidgetSnapshot(
             sessions = listOf(sessionToday),
-            latestCycle = cycle,
+            latestCycle = bank,
             settings = defaultSettings,
             nowMillis = todayStart + 6_000_000L
         )
@@ -121,7 +144,6 @@ class CycleAndRewardEngineTest {
         assertEquals(CycleState.REWARD_READY, protectedSnap.cycleState)
         assertEquals(5, protectedSnap.rewardEarnedMinutes)
 
-        // Next day before studying: streak stays alive (1d) but NOT protected today, focused today resets to 0m.
         val nextDaySnap = CycleAndRewardEngine.computeWidgetSnapshot(
             sessions = listOf(sessionToday),
             latestCycle = null,

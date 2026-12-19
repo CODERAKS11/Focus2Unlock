@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FaceDown"
+rootProject.name = "Focus2Unlock"
 
 include(":app")

@@ -95,16 +95,20 @@ fun FocusDial(
     val activeAccent = when (phase) {
         is SessionPhase.Completed -> completedColor
         is SessionPhase.GraceWarning -> warningColor
+        is SessionPhase.WaitingForFlip -> primaryColor
         is SessionPhase.Paused -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> primaryColor
     }
 
     val effectiveArcProgress = when (phase) {
         is SessionPhase.GraceWarning -> phase.fractionLeft.coerceIn(0f, 1f)
+        is SessionPhase.WaitingForFlip -> phase.fractionLeft.coerceIn(0f, 1f)
         else -> animatedProgress
     }
 
-    val isBreathing = phase is SessionPhase.Running || phase is SessionPhase.HoldingToStart
+    val isBreathing = phase is SessionPhase.Running ||
+        phase is SessionPhase.HoldingToStart ||
+        phase is SessionPhase.WaitingForFlip
 
     Box(
         contentAlignment = Alignment.Center,
@@ -229,6 +233,31 @@ fun FocusDial(
             modifier = Modifier.padding(horizontal = 24.dp)
         ) {
             when (phase) {
+                is SessionPhase.WaitingForFlip -> {
+                    Icon(
+                        imageVector = Icons.Rounded.ScreenRotation,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${phase.secondsLeft}s",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 52.sp,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = primaryColor
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.waiting_flip_title, phase.secondsLeft),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
                 is SessionPhase.Completed -> {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,

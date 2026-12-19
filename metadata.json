@@ -1,6 +1,6 @@
 {
-  "name": "FaceDown",
-  "description": "A tactile focus timer that starts when you flip your phone face down, with real accelerometer detection, haptics, gentle chimes, and local session insights.",
+  "name": "Focus2Unlock",
+  "description": "A tactile focus timer that starts when you flip your phone face down, locks distracting social apps until you earn cumulative ratio-based reward time, and includes streak and daily focus widgets.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

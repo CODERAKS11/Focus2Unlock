@@ -48,6 +48,7 @@ enum class AppDestination(
 
 sealed interface SessionPhase {
     data object Idle : SessionPhase
+    data class WaitingForFlip(val secondsLeft: Int, val fractionLeft: Float) : SessionPhase
     data class HoldingToStart(val progress: Float) : SessionPhase
     data object Running : SessionPhase
     data class GraceWarning(val secondsLeft: Int, val fractionLeft: Float) : SessionPhase
@@ -63,6 +64,7 @@ data class FocusUiState(
     val phase: SessionPhase = SessionPhase.Idle,
     val triggeredByFlip: Boolean = false,
     val isZenOverlayVisible: Boolean = false,
+    val isDisplayBlackedOut: Boolean = false,
     val sensorReading: SensorReading = SensorReading(),
     val settings: UserSettings = UserSettings(),
     val sessions: List<FocusSessionEntity> = emptyList(),
@@ -76,10 +78,15 @@ data class FocusUiState(
     val hasUsageStatsAccess: Boolean = false,
     val hasOverlayPermission: Boolean = false,
     val hasDndAccess: Boolean = false,
+    val hasLockAdminPermission: Boolean = false,
     val showGuideSheet: Boolean = false,
+    val isInitialSetupFlow: Boolean = false,
     val showDisclosureSheet: Boolean = false,
     val showBlockedAppsSheet: Boolean = false,
     val showDurationSheet: Boolean = false,
+    val showLiftedConfirmDialog: Boolean = false,
+    val liftedCountdownSeconds: Int = 5,
+    val liftedCountdownFraction: Float = 1f,
     val showEndEarlyDialog: Boolean = false,
     val showClearHistoryDialog: Boolean = false
 ) {
@@ -93,6 +100,7 @@ data class FocusUiState(
 
     val dialProgress: Float
         get() = when (val p = phase) {
+            is SessionPhase.WaitingForFlip -> p.fractionLeft.coerceIn(0f, 1f)
             is SessionPhase.HoldingToStart -> p.progress.coerceIn(0f, 1f)
             is SessionPhase.Completed -> 1f
             is SessionPhase.Idle -> 1f

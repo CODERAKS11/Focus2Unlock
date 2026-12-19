@@ -1,0 +1,6 @@
+{
+  "name": "FaceDown",
+  "description": "A tactile focus timer that starts when you flip your phone face down, with real accelerometer detection, haptics, gentle chimes, and local session insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

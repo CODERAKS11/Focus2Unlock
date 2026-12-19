@@ -1,0 +1,230 @@
+<resources>
+    <string name="app_name">FaceDown</string>
+    <string name="nav_focus">Focus</string>
+    <string name="nav_journal">Journal</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="cd_streak_badge">Current focus streak</string>
+    <string name="cd_how_it_works">How flip to focus works</string>
+    <string name="cd_focus_dial">Focus session timer dial</string>
+    <string name="cd_flip_guide_image">Smartphone resting face down with warm amber glow ripples</string>
+    <string name="cd_empty_journal_image">Balanced zen basalt stones under a soft amber crescent</string>
+    <string name="cd_delete_session">Delete session</string>
+    <string name="cd_decrease_minutes">Decrease duration by 5 minutes</string>
+    <string name="cd_increase_minutes">Increase duration by 5 minutes</string>
+    <string name="cd_app_emblem">FaceDown emblem</string>
+
+    <string name="sensor_status_ready">Flip ready</string>
+    <string name="sensor_status_face_down">Face down</string>
+    <string name="sensor_status_flipping">Hold flat…</string>
+    <string name="sensor_status_paused_sensor">Manual mode</string>
+    <string name="sensor_status_unavailable">No tilt sensor</string>
+
+    <string name="focus_subtitle_ready">Place phone face down to begin</string>
+    <string name="focus_subtitle_manual">Tap start or flip phone face down</string>
+    <string name="focus_subtitle_holding">Hold face down to lock in…</string>
+    <string name="focus_subtitle_running">Stay present. Distractions muted.</string>
+    <string name="focus_subtitle_grace">Return phone face down to keep streak</string>
+    <string name="focus_subtitle_paused">Session paused</string>
+    <string name="focus_subtitle_completed">Session complete. Well done.</string>
+
+    <string name="action_start_focus">Start Focus</string>
+    <string name="action_simulate_flip">Flip Down</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_finish">End Early</string>
+    <string name="action_done">Done</string>
+    <string name="action_new_session">Focus Again</string>
+    <string name="action_custom">Custom</string>
+    <string name="action_got_it">Got It</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_open_settings">Open</string>
+    <string name="action_grant_dnd">Allow</string>
+
+    <string name="label_intention">Intention</string>
+    <string name="label_duration">Duration</string>
+    <string name="label_custom_duration">Custom duration</string>
+    <string name="label_minutes_format">%1$d min</string>
+    <string name="label_streak_format">%1$d d</string>
+    <string name="label_minutes_short">%1$dm</string>
+    <string name="label_hours_minutes">%1$dh %2$dm</string>
+    <string name="label_grace_countdown">Flip back in %1$ds</string>
+    <string name="label_flip_triggered">Flipped</string>
+    <string name="label_manual_triggered">Manual</string>
+    <string name="label_status_completed">Completed</string>
+    <string name="label_status_interrupted">Ended early</string>
+    <string name="label_zen_hint">Face down to dim · Tap to reveal</string>
+    <string name="label_zen_exit">Tap twice or flip up to exit</string>
+
+    <string name="tag_deep_work">Deep Work</string>
+    <string name="tag_study">Study</string>
+    <string name="tag_read">Read</string>
+    <string name="tag_create">Create</string>
+    <string name="tag_unwind">Unwind</string>
+
+    <string name="guide_title">Flip to Focus</string>
+    <string name="guide_subtitle">A physical ritual for calm, uninterrupted work.</string>
+    <string name="guide_step_1_title">Choose your intention</string>
+    <string name="guide_step_1_desc">Pick a duration and tag for what matters right now.</string>
+    <string name="guide_step_2_title">Turn your phone face down</string>
+    <string name="guide_step_2_desc">Hold it flat for a second until you feel the gentle pulse.</string>
+    <string name="guide_step_3_title">Stay uninterrupted</string>
+    <string name="guide_step_3_desc">Lifting early triggers a short grace timer before ending your streak.</string>
+
+    <string name="journal_title">Journal</string>
+    <string name="journal_subtitle">Your quiet momentum</string>
+    <string name="stat_total_time">Focused</string>
+    <string name="stat_completed">Completed</string>
+    <string name="stat_streak">Streak</string>
+    <string name="stat_rate">Success</string>
+    <string name="chart_last_7_days">Last 7 days</string>
+    <string name="breakdown_by_tag">By intention</string>
+    <string name="history_recent">Recent sessions</string>
+    <string name="journal_empty_title">Stillness starts here</string>
+    <string name="journal_empty_desc">Flip your phone face down or start a timer to log your first focus session.</string>
+    <string name="snackbar_session_deleted">Session removed</string>
+    <string name="snackbar_history_cleared">History cleared</string>
+    <string name="snackbar_dnd_granted">Do Not Disturb ready</string>
+    <string name="snackbar_notifications_enabled">Completion alerts enabled</string>
+    <string name="snackbar_notifications_denied">Notifications are disabled in system settings</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Calibrate your ritual</string>
+    <string name="settings_section_flip">Flip Detection</string>
+    <string name="settings_flip_to_start">Flip face down to start</string>
+    <string name="settings_flip_to_start_desc">Automatically begin after holding flat for 1.2s</string>
+    <string name="settings_proximity_check">Verify with proximity sensor</string>
+    <string name="settings_proximity_check_desc">Prevents accidental starts in your hand</string>
+    <string name="settings_grace_period">Pick-up grace window</string>
+    <string name="settings_grace_period_desc">Time allowed face up before ending the session</string>
+    <string name="settings_grace_strict">Strict (0s)</string>
+    <string name="settings_sensor_readout">Live tilt monitor</string>
+    <string name="settings_sensor_waiting">Reading device orientation…</string>
+    <string name="settings_sensor_unavailable_desc">Accelerometer not detected on this device. Manual focus controls remain ready.</string>
+
+    <string name="settings_section_feedback">Sanctuary &amp; Feedback</string>
+    <string name="settings_haptics">Tactile haptics</string>
+    <string name="settings_haptics_desc">Subtle pulse when flipping down or completing</string>
+    <string name="settings_chime">Warm chime</string>
+    <string name="settings_chime_desc">Play a gentle tone on start and finish</string>
+    <string name="settings_zen_dim">Dim screen when flipped</string>
+    <string name="settings_zen_dim_desc">Keep a calm low-brightness focus face</string>
+    <string name="settings_auto_dnd">Do Not Disturb during focus</string>
+    <string name="settings_auto_dnd_granted">Permission granted — mutes interruptions</string>
+    <string name="settings_auto_dnd_needed">Grant policy access to mute notifications</string>
+    <string name="settings_notifications">Completion alert</string>
+    <string name="settings_notifications_desc">Show a quiet notification when a timer finishes</string>
+
+    <string name="settings_section_appearance">Defaults &amp; Appearance</string>
+    <string name="settings_default_duration">Default session length</string>
+    <string name="settings_theme_mode">Appearance</string>
+    <string name="theme_dark">Obsidian</string>
+    <string name="theme_light">Alabaster</string>
+    <string name="theme_system">System</string>
+
+    <string name="settings_section_data">History</string>
+    <string name="settings_clear_history">Clear session history</string>
+    <string name="settings_clear_history_desc">Remove all saved focus sessions from this device</string>
+    <string name="dialog_clear_title">Clear all focus history?</string>
+    <string name="dialog_clear_desc">This permanently removes every logged session and resets your streak on this device.</string>
+
+    <string name="notification_channel_name">Focus Alerts</string>
+    <string name="notification_channel_desc">Quiet notifications when a focus session finishes</string>
+    <string name="notification_complete_title">Focus session complete</string>
+    <string name="notification_complete_body">You completed %1$d min of %2$s.</string>
+    <string name="notification_interrupted_title">Session paused</string>
+    <string name="notification_interrupted_body">Phone lifted during %1$s. Return face down to continue.</string>
+    <string name="label_zen_focus_active">Focus Active</string>
+    <string name="dialog_end_early_title">End focus session?</string>
+    <string name="dialog_end_early_desc">You have focused for %1$d min so far. Ending now saves it as an interrupted session.</string>
+    <string name="action_keep_focusing">Keep Going</string>
+    <string name="label_session_saved_note">Saved to Journal</string>
+    <string name="label_today">Today</string>
+
+    <!-- Recurring Social Lock & Reward Economy -->
+    <string name="cycle_banner_locked_title">Socials locked</string>
+    <string name="cycle_banner_locked_sub">Focus %1$dm more to unlock · Resets in %2$s</string>
+    <string name="cycle_banner_ready_title">Reward ready · %1$dm</string>
+    <string name="cycle_banner_ready_sub">Earned via focus (max %1$dm per pass)</string>
+    <string name="cycle_banner_active_title">Reward active · %1$s</string>
+    <string name="cycle_banner_active_sub">Social apps unlocked until timer ends</string>
+    <string name="cycle_banner_daily_cap">Daily reward cap reached</string>
+    <string name="action_use_reward">Use Reward</string>
+    <string name="action_lock_now">Lock Now</string>
+    <string name="action_return_to_focus">Return to Focus</string>
+    <string name="action_manage_apps">Manage</string>
+    <string name="action_setup_lock">Set Up</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_pin_widget">Add</string>
+
+    <string name="stat_focused_today">Focused today</string>
+    <string name="stat_cycles_cleared">Cycles cleared</string>
+    <string name="stat_reward_used">Reward today</string>
+
+    <!-- Strict Lock Shield -->
+    <string name="shield_title">%1$s is locked</string>
+    <string name="shield_subtitle">Locked until you complete your focus target for this cycle. No early unlock in strict mode.</string>
+    <string name="shield_progress_label">%1$dm / %2$dm focused</string>
+    <string name="shield_cycle_reset">Cycle resets in %1$s</string>
+    <string name="shield_strict_badge">STRICT EXAM LOCK</string>
+
+    <!-- Prominent Disclosure -->
+    <string name="disclosure_title">How app locking works</string>
+    <string name="disclosure_body">FaceDown uses Usage Access and Display Over Other Apps solely on your device to detect when a selected social app opens during a locked cycle and measure your capped reward timer. No app usage data ever leaves your phone.</string>
+    <string name="disclosure_usage_title">Usage Access</string>
+    <string name="disclosure_usage_desc_granted">Active — detects blocked apps locally</string>
+    <string name="disclosure_usage_desc_needed">Required to detect blocked social apps</string>
+    <string name="disclosure_overlay_title">Display Over Other Apps</string>
+    <string name="disclosure_overlay_desc_granted">Active — shows the strict lock shield</string>
+    <string name="disclosure_overlay_desc_needed">Required to display the lock shield</string>
+
+    <!-- Settings: Lock & Reward Rules -->
+    <string name="settings_section_lock">Social Lock &amp; Rewards</string>
+    <string name="settings_guard_locked_note">Rules locked during active cycle — unlock to weaken limits</string>
+    <string name="settings_cycle_length">Recurring cycle length</string>
+    <string name="settings_required_focus">Focus required per cycle</string>
+    <string name="settings_reward_ratio">Reward earned per focus block</string>
+    <string name="settings_max_reward_pass">Max reward per pass</string>
+    <string name="settings_max_reward_day">Max reward per day</string>
+    <string name="settings_blocked_apps">Blocked social apps</string>
+    <string name="settings_blocked_apps_count">%1$d apps locked during cycle</string>
+    <string name="settings_blocked_apps_none">Tap Manage to select social apps</string>
+    <string name="settings_strict_guard">Strict rule guard</string>
+    <string name="settings_strict_guard_desc">Prevents loosening limits while a cycle is locked</string>
+    <string name="app_picker_title">Blocked Social Apps</string>
+    <string name="app_picker_search">Search installed apps…</string>
+    <string name="app_picker_empty">No matching apps found</string>
+    <string name="app_picker_social_tag">Social</string>
+    <string name="app_picker_locked_guard">Removing apps is paused until this cycle unlocks</string>
+
+    <!-- Home-Screen Widgets -->
+    <string name="settings_section_widgets">Home-Screen Widgets</string>
+    <string name="widget_streak_title">Focus Streak</string>
+    <string name="widget_streak_desc">Shows your active study streak and daily protection</string>
+    <string name="widget_today_title">Focused Today</string>
+    <string name="widget_today_desc">Tracks today’s total focus time and lock status</string>
+    <string name="widget_streak_protected">Protected today</string>
+    <string name="widget_streak_at_risk">Keep it alive</string>
+    <string name="widget_streak_start">Start today</string>
+    <string name="widget_today_sessions_zero">No sessions yet</string>
+    <string name="widget_today_sessions_one">1 session today</string>
+    <string name="widget_today_sessions_many">%1$d sessions today</string>
+    <string name="widget_state_locked">Locked</string>
+    <string name="widget_state_reward_ready">%1$dm ready</string>
+    <string name="widget_state_reward_active">Reward on</string>
+    <string name="snackbar_widget_pin_requested">Check your home screen to place the widget</string>
+    <string name="snackbar_widget_pin_unsupported">Long-press your home screen to add widgets</string>
+    <string name="snackbar_rule_guard_active">Unlock the current cycle to loosen this rule</string>
+
+    <!-- Foreground Monitor Service Notifications -->
+    <string name="monitor_channel_name">Study Lock Status</string>
+    <string name="monitor_channel_desc">Shows current social-app lock or active reward countdown</string>
+    <string name="monitor_locked_title">Socials locked</string>
+    <string name="monitor_locked_body">Focus %1$dm more to earn your break</string>
+    <string name="monitor_reward_title">Reward active · %1$s left</string>
+    <string name="monitor_reward_body">Blocked apps will re-lock automatically</string>
+    <string name="monitor_warning_title">1 minute of reward left</string>
+    <string name="monitor_warning_body">Wrap up — social apps lock again in 60s</string>
+</resources>

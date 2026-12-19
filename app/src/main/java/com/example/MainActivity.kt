@@ -1,0 +1,387 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.blocker.PermissionHelper
+import com.example.ui.AppDestination
+import com.example.ui.FocusEvent
+import com.example.ui.FocusViewModel
+import com.example.ui.components.BlockedAppsSheet
+import com.example.ui.components.DisclosureSheet
+import com.example.ui.components.DurationPickerSheet
+import com.example.ui.components.FlipGuideSheet
+import com.example.ui.screens.FocusScreen
+import com.example.ui.screens.JournalScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ZenFocusOverlay
+import com.example.ui.theme.FaceDownTheme
+import com.example.widget.WidgetUpdater
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: FocusViewModel by viewModels {
+        val app = application as FaceDownApp
+        FocusViewModel.Factory(
+            application = app,
+            focusRepository = app.focusRepository,
+            preferencesRepository = app.preferencesRepository,
+            sensorMonitor = app.flipSensorMonitor,
+            feedbackManager = app.feedbackManager
+        )
+    }
+
+    private var requestedTabState = mutableStateOf<AppDestination?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        resolveTargetTab(intent)?.let { requestedTabState.value = it }
+    }
+
+    private fun resolveTargetTab(intent: Intent?): AppDestination? {
+        return when (intent?.getStringExtra(EXTRA_OPEN_TAB)) {
+            TAB_FOCUS -> AppDestination.FOCUS
+            TAB_JOURNAL -> AppDestination.JOURNAL
+            TAB_SETTINGS -> AppDestination.SETTINGS
+            else -> null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val initialTab = resolveTargetTab(intent) ?: AppDestination.FOCUS
+
+        setContent {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val lifecycleOwner = LocalLifecycleOwner.current
+            val context = LocalContext.current
+            val snackbarHostState = remember { SnackbarHostState() }
+            var currentTab by rememberSaveable { mutableStateOf(initialTab) }
+            val deepLinkTab by requestedTabState
+
+            LaunchedEffect(deepLinkTab) {
+                deepLinkTab?.let {
+                    currentTab = it
+                    requestedTabState.value = null
+                }
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> viewModel.startSensorListening()
+                        Lifecycle.Event.ON_PAUSE -> viewModel.stopSensorListening()
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            DisposableEffect(uiState.isSessionActive, uiState.isZenOverlayVisible, uiState.settings.zenDimEnabled) {
+                val lp = window.attributes
+                if (uiState.isSessionActive && uiState.settings.zenDimEnabled) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                lp.screenBrightness = if (uiState.isZenOverlayVisible) 0.08f
+                else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
+                onDispose {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val resetLp = window.attributes
+                    resetLp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = resetLp
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        is FocusEvent.ShowSnackbar -> {
+                            val result = snackbarHostState.showSnackbar(
+                                message = context.getString(event.messageRes),
+                                actionLabel = if (event.canUndoDelete) context.getString(R.string.action_undo) else null,
+                                duration = SnackbarDuration.Short
+                            )
+                            if (event.canUndoDelete && result == SnackbarResult.ActionPerformed) {
+                                viewModel.undoDeleteSession()
+                            }
+                        }
+                    }
+                }
+            }
+
+            BackHandler(enabled = uiState.isZenOverlayVisible) {
+                viewModel.exitZenOverlay()
+            }
+            BackHandler(enabled = !uiState.isZenOverlayVisible && currentTab != AppDestination.FOCUS) {
+                currentTab = AppDestination.FOCUS
+            }
+
+            FaceDownTheme(themeMode = uiState.settings.themeMode) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useRail = maxWidth >= 600.dp
+
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        bottomBar = {
+                            if (!useRail && !uiState.isZenOverlayVisible) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    windowInsets = WindowInsets.navigationBars,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    AppDestination.entries.forEach { destination ->
+                                        val selected = currentTab == destination
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = destination },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                                    contentDescription = stringResource(destination.labelRes)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(destination.labelRes),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            modifier = Modifier.testTag(destination.testTag)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            if (useRail && !uiState.isZenOverlayVisible) {
+                                NavigationRail(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    AppDestination.entries.forEach { destination ->
+                                        val selected = currentTab == destination
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { currentTab = destination },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                                    contentDescription = stringResource(destination.labelRes)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(destination.labelRes),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            modifier = Modifier.testTag(destination.testTag)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                Crossfade(
+                                    targetState = currentTab,
+                                    label = "tab_crossfade"
+                                ) { destination ->
+                                    when (destination) {
+                                        AppDestination.FOCUS -> FocusScreen(
+                                            uiState = uiState,
+                                            onSelectTag = viewModel::selectTag,
+                                            onSelectDuration = viewModel::selectDuration,
+                                            onOpenDurationSheet = viewModel::openDurationSheet,
+                                            onStartManual = { viewModel.startSession(byFlip = false) },
+                                            onStartFlippedZen = { viewModel.startSession(byFlip = true) },
+                                            onPause = viewModel::pauseSession,
+                                            onResume = viewModel::resumeSession,
+                                            onRequestEndEarly = viewModel::requestEndEarly,
+                                            onConfirmEndEarly = viewModel::finishSessionEarly,
+                                            onDismissEndEarly = viewModel::dismissEndEarlyDialog,
+                                            onEnterZenOverlay = viewModel::enterZenOverlay,
+                                            onResetAfterComplete = viewModel::resetAfterComplete,
+                                            onOpenGuide = viewModel::openGuideSheet,
+                                            onUseReward = viewModel::startRewardPass,
+                                            onLockNow = viewModel::endRewardNow,
+                                            onOpenLockSetup = viewModel::openDisclosureSheet
+                                        )
+
+                                        AppDestination.JOURNAL -> JournalScreen(
+                                            sessions = uiState.sessions,
+                                            stats = uiState.stats,
+                                            onDeleteSession = viewModel::deleteSession
+                                        )
+
+                                        AppDestination.SETTINGS -> SettingsScreen(
+                                            uiState = uiState,
+                                            onSetCycleDuration = viewModel::setCycleDuration,
+                                            onSetRequiredFocus = viewModel::setRequiredFocus,
+                                            onSetRewardPerBlock = viewModel::setRewardPerBlock,
+                                            onSetMaxRewardPerPass = viewModel::setMaxRewardPerPass,
+                                            onSetMaxRewardPerDay = viewModel::setMaxRewardPerDay,
+                                            onSetStrictRuleGuard = viewModel::setStrictRuleGuard,
+                                            onOpenBlockedApps = viewModel::openBlockedAppsSheet,
+                                            onOpenDisclosure = viewModel::openDisclosureSheet,
+                                            onPinStreakWidget = {
+                                                viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinStreakWidget(context))
+                                            },
+                                            onPinTodayWidget = {
+                                                viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinFocusedTodayWidget(context))
+                                            },
+                                            onSetFlipToStart = viewModel::setFlipToStart,
+                                            onSetProximityCheck = viewModel::setProximityCheck,
+                                            onSetGracePeriod = viewModel::setGracePeriodSeconds,
+                                            onSetHaptics = viewModel::setHaptics,
+                                            onSetChime = viewModel::setChime,
+                                            onSetZenDim = viewModel::setZenDim,
+                                            onSetAutoDnd = viewModel::setAutoDnd,
+                                            onOpenDndSettings = {
+                                                val app = application as FaceDownApp
+                                                runCatching { startActivity(app.feedbackManager.createDndSettingsIntent()) }
+                                            },
+                                            onSetNotifications = viewModel::setNotifications,
+                                            onNotificationsDenied = viewModel::notifyNotificationsDenied,
+                                            onSetDefaultDuration = viewModel::setDefaultDuration,
+                                            onSetThemeMode = viewModel::setThemeMode,
+                                            onRequestClearHistory = viewModel::requestClearHistory,
+                                            onConfirmClearHistory = viewModel::confirmClearHistory,
+                                            onDismissClearHistory = viewModel::dismissClearHistoryDialog
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = uiState.isZenOverlayVisible,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        ZenFocusOverlay(
+                            uiState = uiState,
+                            onReveal = viewModel::exitZenOverlay
+                        )
+                    }
+
+                    if (uiState.showGuideSheet) {
+                        FlipGuideSheet(onDismiss = viewModel::dismissGuideSheet)
+                    }
+
+                    if (uiState.showDisclosureSheet) {
+                        DisclosureSheet(
+                            hasUsageStats = uiState.hasUsageStatsAccess,
+                            hasOverlay = uiState.hasOverlayPermission,
+                            onGrantUsageStats = {
+                                runCatching { startActivity(PermissionHelper.createUsageAccessIntent()) }
+                            },
+                            onGrantOverlay = {
+                                runCatching { startActivity(PermissionHelper.createOverlaySettingsIntent(context)) }
+                            },
+                            onDismiss = viewModel::dismissDisclosureSheet
+                        )
+                    }
+
+                    if (uiState.showBlockedAppsSheet) {
+                        BlockedAppsSheet(
+                            installedApps = uiState.installedApps,
+                            isRuleGuardLocked = uiState.isRuleGuardLocked,
+                            onToggleApp = viewModel::toggleBlockedApp,
+                            onDismiss = viewModel::dismissBlockedAppsSheet
+                        )
+                    }
+
+                    if (uiState.showDurationSheet) {
+                        DurationPickerSheet(
+                            initialMinutes = uiState.selectedDurationMinutes,
+                            onConfirm = viewModel::selectDuration,
+                            onDismiss = viewModel::dismissDurationSheet
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val TAB_FOCUS = "focus"
+        const val TAB_JOURNAL = "journal"
+        const val TAB_SETTINGS = "settings"
+    }
+}

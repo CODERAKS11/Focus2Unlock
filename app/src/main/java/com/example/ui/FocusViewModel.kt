@@ -10,6 +10,9 @@ import com.example.blocker.AppLockMonitorService
 import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.FocusSessionAlarmReceiver
 import com.example.blocker.PermissionHelper
+import com.example.blocker.AdultContentFilter
+import com.example.blocker.WebBlockReason
+import com.example.blocker.WebFilterAccessibilityService
 import com.example.data.ActiveSessionStore
 import com.example.data.BlockCycleEntity
 import com.example.data.CycleAndRewardEngine
@@ -52,7 +55,8 @@ class FocusViewModel(
             hasDndAccess = feedbackManager.hasDndAccess(),
             hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
             hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
-            hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext)
+            hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
+            hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
         )
     )
     val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
@@ -71,7 +75,7 @@ class FocusViewModel(
     private var lastDeletedSession: FocusSessionEntity? = null
     private var hasSyncedDefaultDuration = false
     private var hasCheckedInitialGuide = false
-    private var awaitingFaceDownToRearmLift = false
+    private var suppressLiftUntilElapsed: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -268,8 +272,8 @@ class FocusViewModel(
     }
 
     fun stopSensorListening() {
-        // Keep accelerometer unregistered only when NOT waiting/running in foreground;
-        // background session time persists cleanly via wall-clock + AlarmManager!
+        // Screen locked/paused -> clear temporary Keep Going suppression so next unlock re-prompts cleanly.
+        suppressLiftUntilElapsed = 0L
         sensorMonitor.stop()
     }
 
@@ -279,7 +283,8 @@ class FocusViewModel(
                 hasDndAccess = feedbackManager.hasDndAccess(),
                 hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
                 hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
-                hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext)
+                hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
+                hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
             )
         }
         syncMonitorService()
@@ -309,22 +314,15 @@ class FocusViewModel(
                 if (!settings.flipToStartEnabled || !effectivelyFaceDown) cancelHoldToStart()
             }
             is SessionPhase.Running -> {
-                if (state.triggeredByFlip && reading.isFaceDown && awaitingFaceDownToRearmLift) {
-                    awaitingFaceDownToRearmLift = false
-                    _uiState.update {
-                        it.copy(
-                            isZenOverlayVisible = settings.zenDimEnabled,
-                            isDisplayBlackedOut = settings.lockScreenOnFlipEnabled
-                        )
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (state.triggeredByFlip && reading.isFaceDown) {
+                    suppressLiftUntilElapsed = 0L
+                    if (settings.zenDimEnabled && !state.isDisplayBlackedOut) {
+                        _uiState.update { it.copy(isDisplayBlackedOut = true, isZenOverlayVisible = true) }
                     }
-                    if (settings.lockScreenOnFlipEnabled) {
-                        FocusDeviceAdminReceiver.lockScreenIfPermitted(appContext)
-                    }
-                } else if (state.triggeredByFlip && !reading.isFaceDown && !awaitingFaceDownToRearmLift) {
-                    // Phone lifted mid-focus: show remaining time & ask user whether to end focus.
+                } else if (state.triggeredByFlip && !reading.isFaceDown && nowElapsed >= suppressLiftUntilElapsed) {
+                    // Phone lifted mid-focus: show remaining time & 5s auto-end prompt.
                     promptLiftedConfirmation()
-                } else if (reading.isFaceDown && settings.zenDimEnabled && !state.isDisplayBlackedOut) {
-                    _uiState.update { it.copy(isDisplayBlackedOut = true, isZenOverlayVisible = true) }
                 }
             }
             is SessionPhase.Paused -> {
@@ -467,8 +465,9 @@ class FocusViewModel(
         val state = _uiState.value
         val now = System.currentTimeMillis()
         val endAt = now + state.remainingSeconds * 1000L
-        val isCurrentlyFaceDown = state.sensorReading.isFaceDown
-        awaitingFaceDownToRearmLift = state.triggeredByFlip && !isCurrentlyFaceDown
+        val shouldLock = state.settings.lockScreenOnFlipEnabled
+        // Short grace so the dialog doesn't flicker back open before dpm.lockNow() sleeps the display.
+        suppressLiftUntilElapsed = SystemClock.elapsedRealtime() + 3_000L
         sessionEndAtWallMillis = endAt
         _uiState.update {
             it.copy(
@@ -476,8 +475,8 @@ class FocusViewModel(
                 liftedCountdownSeconds = 5,
                 liftedCountdownFraction = 1f,
                 phase = SessionPhase.Running,
-                isZenOverlayVisible = it.triggeredByFlip && isCurrentlyFaceDown && it.settings.zenDimEnabled,
-                isDisplayBlackedOut = it.triggeredByFlip && isCurrentlyFaceDown && it.settings.lockScreenOnFlipEnabled
+                isZenOverlayVisible = shouldLock || it.settings.zenDimEnabled,
+                isDisplayBlackedOut = shouldLock
             )
         }
         viewModelScope.launch {
@@ -493,7 +492,7 @@ class FocusViewModel(
         FocusSessionAlarmReceiver.schedule(appContext, endAt)
         startTimerLoop()
         syncMonitorService()
-        if (state.triggeredByFlip && isCurrentlyFaceDown && state.settings.lockScreenOnFlipEnabled) {
+        if (shouldLock) {
             FocusDeviceAdminReceiver.lockScreenIfPermitted(appContext)
         }
     }
@@ -524,7 +523,7 @@ class FocusViewModel(
         liftConfirmTimerJob = null
         holdJob?.cancel()
         holdJob = null
-        awaitingFaceDownToRearmLift = false
+        suppressLiftUntilElapsed = 0L
 
         val state = _uiState.value
         val totalSecs = state.selectedDurationMinutes * 60
@@ -614,7 +613,7 @@ class FocusViewModel(
         liftConfirmTimerJob = null
         holdJob?.cancel()
         holdJob = null
-        awaitingFaceDownToRearmLift = false
+        suppressLiftUntilElapsed = 0L
         FocusSessionAlarmReceiver.cancel(appContext)
 
         val state = _uiState.value
@@ -660,7 +659,7 @@ class FocusViewModel(
         waitForFlipJob?.cancel()
         liftConfirmTimerJob?.cancel()
         liftConfirmTimerJob = null
-        awaitingFaceDownToRearmLift = false
+        suppressLiftUntilElapsed = 0L
         FocusSessionAlarmReceiver.cancel(appContext)
 
         val state = _uiState.value
@@ -758,7 +757,7 @@ class FocusViewModel(
     }
 
     fun resetAfterComplete() {
-        awaitingFaceDownToRearmLift = false
+        suppressLiftUntilElapsed = 0L
         _uiState.update {
             it.copy(
                 phase = SessionPhase.Idle,
@@ -801,6 +800,39 @@ class FocusViewModel(
     fun dismissDisclosureSheet() {
         _uiState.update { it.copy(showDisclosureSheet = false) }
         viewModelScope.launch { preferencesRepository.markDisclosureSeen() }
+    }
+
+    fun openWebFilterDisclosure() { _uiState.update { it.copy(showWebFilterDisclosureDialog = true) } }
+    fun dismissWebFilterDisclosure() { _uiState.update { it.copy(showWebFilterDisclosureDialog = false) } }
+
+    fun addCustomBlockedSite(rawSite: String) {
+        val normalized = AdultContentFilter.normalizeSiteInput(rawSite)
+        if (normalized.isEmpty()) {
+            _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_site_invalid))
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.addCustomBlockedSite(normalized)
+            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_site_added))
+        }
+    }
+
+    fun addCustomBlockedKeyword(rawKeyword: String) {
+        val normalized = AdultContentFilter.normalizeKeywordInput(rawKeyword)
+        if (normalized.isEmpty()) return
+        viewModelScope.launch {
+            preferencesRepository.addCustomBlockedKeyword(normalized)
+            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_keyword_added))
+        }
+    }
+
+    fun notifyWebBlockedRedirect(reasonName: String?) {
+        val msgRes = when (reasonName) {
+            WebBlockReason.CUSTOM_SITE.name -> R.string.snackbar_web_blocked_site
+            WebBlockReason.CUSTOM_KEYWORD.name -> R.string.snackbar_web_blocked_keyword
+            else -> R.string.snackbar_web_blocked_adult
+        }
+        _events.tryEmit(FocusEvent.ShowSnackbar(msgRes))
     }
 
     fun openBlockedAppsSheet() {

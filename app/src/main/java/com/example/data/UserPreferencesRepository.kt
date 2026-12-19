@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -40,6 +41,10 @@ class UserPreferencesRepository(private val context: Context) {
         val LOCK_SCREEN_ON_FLIP = booleanPreferencesKey("lock_screen_on_flip")
         val REWARD_USED_TODAY_DAY = androidx.datastore.preferences.core.longPreferencesKey("reward_used_today_day")
         val REWARD_USED_TODAY_SEC = intPreferencesKey("reward_used_today_seconds")
+        val SAFE_WEB_FILTER_ENABLED = booleanPreferencesKey("safe_web_filter_enabled")
+        val SAFE_WEB_FILTER_LOCKED = booleanPreferencesKey("safe_web_filter_locked")
+        val CUSTOM_BLOCKED_SITES = stringSetPreferencesKey("custom_blocked_sites")
+        val CUSTOM_BLOCKED_KEYWORDS = stringSetPreferencesKey("custom_blocked_keywords")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data
@@ -70,7 +75,11 @@ class UserPreferencesRepository(private val context: Context) {
                 maxRewardPerPassMinutes = (prefs[Keys.MAX_REWARD_PASS_MIN] ?: 15).coerceIn(5, 60),
                 maxRewardPerDayMinutes = (prefs[Keys.MAX_REWARD_DAY_MIN] ?: 45).coerceIn(10, 180),
                 strictRuleGuardEnabled = prefs[Keys.STRICT_RULE_GUARD] ?: true,
-                lockScreenOnFlipEnabled = prefs[Keys.LOCK_SCREEN_ON_FLIP] ?: true
+                lockScreenOnFlipEnabled = prefs[Keys.LOCK_SCREEN_ON_FLIP] ?: true,
+                safeWebFilterEnabled = prefs[Keys.SAFE_WEB_FILTER_ENABLED] ?: true,
+                safeWebFilterLocked = prefs[Keys.SAFE_WEB_FILTER_LOCKED] ?: true,
+                customBlockedSites = prefs[Keys.CUSTOM_BLOCKED_SITES] ?: emptySet(),
+                customBlockedKeywords = prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] ?: emptySet()
             )
         }
 
@@ -141,6 +150,22 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs.remove(Keys.REWARD_USED_TODAY_DAY)
             prefs.remove(Keys.REWARD_USED_TODAY_SEC)
+        }
+    }
+
+    suspend fun addCustomBlockedSite(normalizedSite: String) {
+        if (normalizedSite.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_BLOCKED_SITES] ?: emptySet()
+            prefs[Keys.CUSTOM_BLOCKED_SITES] = current + normalizedSite
+        }
+    }
+
+    suspend fun addCustomBlockedKeyword(normalizedKeyword: String) {
+        if (normalizedKeyword.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] ?: emptySet()
+            prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] = current + normalizedKeyword
         }
     }
 }

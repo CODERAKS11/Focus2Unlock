@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.Button
@@ -156,6 +157,7 @@ fun OnboardingFlow(
     onGrantUsageStats: () -> Unit,
     onGrantOverlay: () -> Unit,
     onEnableLockAdmin: () -> Unit,
+    onGrantWebFilter: () -> Unit,
     onSetNotifications: (Boolean) -> Unit,
     onNotificationsDenied: () -> Unit,
     onFinish: () -> Unit,
@@ -261,21 +263,15 @@ fun OnboardingFlow(
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(modifier = Modifier.size(24.dp)) {
-                        drawCircle(
-                            color = primary,
-                            radius = size.minDimension * 0.44f,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)
-                        )
-                        drawLine(
-                            color = primary,
-                            start = Offset(size.width * 0.28f, size.height * 0.5f),
-                            end = Offset(size.width * 0.72f, size.height * 0.5f),
-                            strokeWidth = 3.8f,
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_f2u),
+                        contentDescription = stringResource(R.string.cd_app_emblem),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleMedium,
@@ -343,6 +339,7 @@ fun OnboardingFlow(
                             onGrantUsageStats = onGrantUsageStats,
                             onGrantOverlay = onGrantOverlay,
                             onEnableLockAdmin = onEnableLockAdmin,
+                            onGrantWebFilter = onGrantWebFilter,
                             onRequestNotifications = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     val already = ContextCompat.checkSelfPermission(
@@ -707,6 +704,7 @@ private fun InitialSetupPage(
     onGrantUsageStats: () -> Unit,
     onGrantOverlay: () -> Unit,
     onEnableLockAdmin: () -> Unit,
+    onGrantWebFilter: () -> Unit,
     onRequestNotifications: () -> Unit
 ) {
     val settings = uiState.settings
@@ -948,6 +946,18 @@ private fun InitialSetupPage(
                     granted = notificationsGranted,
                     onGrant = onRequestNotifications,
                     testTag = "setup_grant_notif_button"
+                )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                SetupPermissionRow(
+                    icon = Icons.Rounded.Policy,
+                    title = stringResource(R.string.onboarding_perm_web_title),
+                    subtitle = stringResource(R.string.onboarding_perm_web_desc),
+                    granted = uiState.hasWebFilterAccess,
+                    onGrant = onGrantWebFilter,
+                    testTag = "setup_grant_web_filter_button"
                 )
             }
         }

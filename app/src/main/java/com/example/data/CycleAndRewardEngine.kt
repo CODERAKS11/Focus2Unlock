@@ -4,8 +4,9 @@ import java.util.Calendar
 import kotlin.math.floor
 
 /**
- * Pure, deterministic state engine for cumulative ratio-based focus rewards
- * (1/5 to 1/10 of focus time) capped by max cumulative bank, per-pass limit, and daily cap.
+ * Pure, deterministic state engine for daily cumulative ratio-based focus rewards
+ * (1/5 to 1/10 of focus time), auto-deducted as restricted apps are used,
+ * capped by max cumulative bank, and reset daily at 24:00 (local midnight).
  */
 object CycleAndRewardEngine {
 
@@ -29,8 +30,8 @@ object CycleAndRewardEngine {
     fun createNewCycle(settings: UserSettings, nowMillis: Long): BlockCycleEntity {
         val requiredSec = settings.requiredFocusMinutes.coerceIn(5, 120) * 60
         return BlockCycleEntity(
-            windowStartMillis = nowMillis,
-            windowEndMillis = 0L, // 0 when idle; holds active reward pass startMillis during REWARD_ACTIVE
+            windowStartMillis = dayStartMillis(nowMillis),
+            windowEndMillis = 0L,
             requiredFocusSeconds = requiredSec,
             focusedSeconds = 0,
             rewardEarnedSeconds = 0,
@@ -75,8 +76,8 @@ object CycleAndRewardEngine {
     }
 
     /**
-     * Credits a completed focus session into the cumulative reward bank,
-     * capped at maxCumulativeRewardMinutes.
+     * Credits a completed focus session into today's cumulative reward bank,
+     * capped at maxCumulativeRewardMinutes and remaining daily reward allowance.
      */
     fun applyCompletedFocus(
         cycle: BlockCycleEntity,
@@ -88,14 +89,16 @@ object CycleAndRewardEngine {
         val addedReward = computeSessionRewardSeconds(completedFocusSeconds, settings)
         val currentAvailable = availableRewardSeconds(cycle)
         val maxCumulativeSec = settings.maxCumulativeRewardMinutes.coerceIn(5, 180) * 60
-        val newAvailable = (currentAvailable + addedReward).coerceAtMost(maxCumulativeSec)
-        val newEarnedTotal = cycle.rewardUsedSeconds + newAvailable
         val remainingDaily = (settings.maxRewardPerDayMinutes.coerceIn(1, 240) * 60 - rewardUsedTodaySeconds)
             .coerceAtLeast(0)
+        val newAvailable = (currentAvailable + addedReward)
+            .coerceAtMost(maxCumulativeSec)
+            .coerceAtMost(remainingDaily)
+        val newEarnedTotal = cycle.rewardUsedSeconds + newAvailable
 
         val nextState = when {
             cycle.state == CycleState.REWARD_ACTIVE -> CycleState.REWARD_ACTIVE
-            newAvailable > 0 && remainingDaily > 0 -> CycleState.REWARD_READY
+            newAvailable > 0 -> CycleState.REWARD_READY
             else -> CycleState.LOCKED
         }
 
@@ -108,9 +111,35 @@ object CycleAndRewardEngine {
     }
 
     /**
-     * Starts a capped reward pass from the cumulative bank.
-     * Stores passStartMillis in windowEndMillis so background reconciliation knows
-     * the exact pass duration even after process restart (no schema change required).
+     * Auto-deducts real seconds spent inside a restricted social app from today's bank.
+     * Returns updated cycle and actual seconds deducted.
+     */
+    fun consumeRewardSeconds(
+        cycle: BlockCycleEntity,
+        secondsToConsume: Int
+    ): Pair<BlockCycleEntity, Int> {
+        val available = availableRewardSeconds(cycle)
+        val consumed = secondsToConsume.coerceIn(0, available)
+        if (consumed <= 0) {
+            return cycle.copy(
+                stateName = if (available > 0) CycleState.REWARD_READY.name else CycleState.LOCKED.name
+            ) to 0
+        }
+        val newUsed = cycle.rewardUsedSeconds + consumed
+        val remaining = (cycle.rewardEarnedSeconds - newUsed).coerceAtLeast(0)
+        val nextState = when {
+            remaining <= 0 -> CycleState.LOCKED
+            cycle.state == CycleState.REWARD_ACTIVE -> CycleState.REWARD_ACTIVE
+            else -> CycleState.REWARD_READY
+        }
+        return cycle.copy(
+            rewardUsedSeconds = newUsed,
+            stateName = nextState.name
+        ) to consumed
+    }
+
+    /**
+     * Starts a capped manual reward pass if used explicitly.
      */
     fun startRewardPass(
         cycle: BlockCycleEntity,
@@ -128,7 +157,7 @@ object CycleAndRewardEngine {
     }
 
     /**
-     * Ends an active reward pass early, deducting only the elapsed seconds from the bank.
+     * Ends an active reward pass early, deducting only the elapsed seconds from today's bank.
      */
     fun endRewardPassEarly(
         cycle: BlockCycleEntity,
@@ -152,13 +181,18 @@ object CycleAndRewardEngine {
     }
 
     /**
-     * Reconciles expired active reward passes WITHOUT resetting the cumulative reward bank.
+     * Reconciles daily 24:00 (midnight) reward reset and expired reward windows.
      */
     fun reconcileCycle(
         current: BlockCycleEntity?,
         nowMillis: Long
     ): CycleReconcileResult {
         if (current == null) return CycleReconcileResult.NeedsNewCycle
+
+        // Daily reset at 24:00 local midnight — unused reward balance resets to 0.
+        if (dayStartMillis(nowMillis) != dayStartMillis(current.windowStartMillis)) {
+            return CycleReconcileResult.NeedsNewCycle
+        }
 
         if (current.state == CycleState.REWARD_ACTIVE && current.rewardEndsAtMillis > 0L && nowMillis >= current.rewardEndsAtMillis) {
             val available = availableRewardSeconds(current)
@@ -188,7 +222,11 @@ object CycleAndRewardEngine {
         nowMillis: Long = System.currentTimeMillis()
     ): WidgetSnapshot {
         val stats = FocusRepository.computeStats(sessions, nowMillis)
-        val remainingRewardSec = availableRewardSeconds(latestCycle)
+        val remainingRewardSec = if (latestCycle != null &&
+            dayStartMillis(nowMillis) == dayStartMillis(latestCycle.windowStartMillis)
+        ) {
+            availableRewardSeconds(latestCycle)
+        } else 0
 
         return WidgetSnapshot(
             streakDays = stats.currentStreakDays,
@@ -196,7 +234,7 @@ object CycleAndRewardEngine {
             focusedTodayMinutes = stats.focusedTodayMinutes,
             sessionsTodayCount = stats.sessionsTodayCount,
             targetFocusMinutes = settings.requiredFocusMinutes,
-            cycleState = latestCycle?.state ?: CycleState.LOCKED,
+            cycleState = if (remainingRewardSec > 0) CycleState.REWARD_READY else CycleState.LOCKED,
             rewardEarnedMinutes = remainingRewardSec / 60,
             themeMode = settings.themeMode
         )

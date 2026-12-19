@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.PermissionHelper
+import com.example.blocker.WebFilterAccessibilityService
 import com.example.ui.AppDestination
 import com.example.ui.FocusEvent
 import com.example.ui.FocusViewModel
@@ -86,6 +87,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         resolveTargetTab(intent)?.let { requestedTabState.value = it }
+        intent.getStringExtra(EXTRA_WEB_BLOCKED_REASON)?.let { reason ->
+            viewModel.notifyWebBlockedRedirect(reason)
+        }
     }
 
     private fun resolveTargetTab(intent: Intent?): AppDestination? {
@@ -101,6 +105,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val initialTab = resolveTargetTab(intent) ?: AppDestination.FOCUS
+        if (savedInstanceState == null) {
+            intent?.getStringExtra(EXTRA_WEB_BLOCKED_REASON)?.let { reason ->
+                viewModel.notifyWebBlockedRedirect(reason)
+            }
+        }
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -309,6 +318,9 @@ class MainActivity : ComponentActivity() {
                                             onSetStrictRuleGuard = viewModel::setStrictRuleGuard,
                                             onOpenBlockedApps = viewModel::openBlockedAppsSheet,
                                             onOpenDisclosure = viewModel::openDisclosureSheet,
+                                            onOpenWebFilterDisclosure = viewModel::openWebFilterDisclosure,
+                                            onAddBlockedSite = viewModel::addCustomBlockedSite,
+                                            onAddBlockedKeyword = viewModel::addCustomBlockedKeyword,
                                             onPinStreakWidget = {
                                                 viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinStreakWidget(context))
                                             },
@@ -378,6 +390,7 @@ class MainActivity : ComponentActivity() {
                             onEnableLockAdmin = {
                                 runCatching { startActivity(FocusDeviceAdminReceiver.createEnableIntent(context)) }
                             },
+                            onGrantWebFilter = viewModel::openWebFilterDisclosure,
                             onSetNotifications = viewModel::setNotifications,
                             onNotificationsDenied = viewModel::notifyNotificationsDenied,
                             onFinish = viewModel::dismissGuideSheet
@@ -407,6 +420,46 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (uiState.showWebFilterDisclosureDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = viewModel::dismissWebFilterDisclosure,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.web_filter_disclosure_title),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.web_filter_disclosure_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        viewModel.dismissWebFilterDisclosure()
+                                        runCatching {
+                                            startActivity(WebFilterAccessibilityService.createAccessibilitySettingsIntent())
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("confirm_web_filter_disclosure_button")
+                                ) {
+                                    Text(stringResource(R.string.action_continue))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(
+                                    onClick = viewModel::dismissWebFilterDisclosure
+                                ) {
+                                    Text(stringResource(R.string.action_cancel))
+                                }
+                            }
+                        )
+                    }
+
                     if (uiState.showDurationSheet) {
                         DurationPickerSheet(
                             initialMinutes = uiState.selectedDurationMinutes,
@@ -421,6 +474,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_WEB_BLOCKED_REASON = "extra_web_blocked_reason"
         const val TAB_FOCUS = "focus"
         const val TAB_JOURNAL = "journal"
         const val TAB_SETTINGS = "settings"

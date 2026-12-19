@@ -79,6 +79,8 @@ class MidnightWidgetWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        // Trigger daily 24:00 reward bank reconciliation and reset daily counters.
+        WidgetUpdater.loadSnapshot(applicationContext)
         WidgetUpdater.refreshAll(applicationContext)
         WidgetUpdater.scheduleMidnightRefresh(applicationContext)
         return Result.success()

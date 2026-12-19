@@ -79,7 +79,12 @@ data class UserSettings(
     val maxRewardPerPassMinutes: Int = 15,
     val maxRewardPerDayMinutes: Int = 45,
     val strictRuleGuardEnabled: Boolean = true,
-    val lockScreenOnFlipEnabled: Boolean = true
+    val lockScreenOnFlipEnabled: Boolean = true,
+    // Kid-safe adult website & custom site/keyword filter (ON and locked by default)
+    val safeWebFilterEnabled: Boolean = true,
+    val safeWebFilterLocked: Boolean = true,
+    val customBlockedSites: Set<String> = emptySet(),
+    val customBlockedKeywords: Set<String> = emptySet()
 )
 
 data class SensorReading(

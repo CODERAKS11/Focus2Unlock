@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,26 +33,34 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -78,6 +88,7 @@ private val REWARD_RATIO_OPTIONS = listOf(5, 6, 7, 8, 9, 10)
 private val MAX_PASS_OPTIONS = listOf(5, 10, 15, 20, 30)
 private val MAX_DAY_OPTIONS = listOf(20, 30, 45, 60, 90)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: FocusUiState,
@@ -89,6 +100,9 @@ fun SettingsScreen(
     onSetStrictRuleGuard: (Boolean) -> Unit,
     onOpenBlockedApps: () -> Unit,
     onOpenDisclosure: () -> Unit,
+    onOpenWebFilterDisclosure: () -> Unit,
+    onAddBlockedSite: (String) -> Unit,
+    onAddBlockedKeyword: (String) -> Unit,
     onPinStreakWidget: () -> Unit,
     onPinTodayWidget: () -> Unit,
     onSetFlipToStart: (Boolean) -> Unit,
@@ -264,6 +278,73 @@ fun SettingsScreen(
                         checked = settings.strictRuleGuardEnabled,
                         onCheckedChange = onSetStrictRuleGuard,
                         testTag = "switch_strict_guard"
+                    )
+                }
+            }
+
+            item(key = "web_filter_section") {
+                var siteInput by remember { mutableStateOf("") }
+                var keywordInput by remember { mutableStateOf("") }
+                val sitesList = settings.customBlockedSites.sorted()
+                val keywordsList = settings.customBlockedKeywords.sorted()
+
+                SettingsGroupCard(title = stringResource(R.string.settings_section_web_filter)) {
+                    // Enabled by default and locked (editing disabled)
+                    ToggleSettingRow(
+                        icon = Icons.Rounded.Policy,
+                        title = stringResource(R.string.settings_web_filter_title),
+                        subtitle = stringResource(R.string.settings_web_filter_desc),
+                        checked = settings.safeWebFilterEnabled,
+                        enabled = !settings.safeWebFilterLocked,
+                        onCheckedChange = {},
+                        testTag = "switch_safe_web_filter"
+                    )
+                    GroupDivider()
+                    ActionSettingRow(
+                        icon = Icons.Rounded.Language,
+                        title = stringResource(R.string.settings_web_filter_service_title),
+                        subtitle = if (uiState.hasWebFilterAccess) {
+                            stringResource(R.string.settings_web_filter_service_active)
+                        } else {
+                            stringResource(R.string.settings_web_filter_service_needed)
+                        },
+                        actionLabel = if (uiState.hasWebFilterAccess) {
+                            stringResource(R.string.onboarding_perm_active)
+                        } else {
+                            stringResource(R.string.action_enable_admin)
+                        },
+                        onAction = onOpenWebFilterDisclosure,
+                        testTag = "enable_web_filter_button"
+                    )
+                    GroupDivider()
+                    AddOnlyRuleInputBlock(
+                        title = stringResource(R.string.settings_blocked_sites_title),
+                        note = stringResource(R.string.settings_blocked_sites_note),
+                        placeholder = stringResource(R.string.settings_blocked_sites_hint),
+                        value = siteInput,
+                        onValueChange = { siteInput = it },
+                        onAdd = {
+                            onAddBlockedSite(siteInput)
+                            siteInput = ""
+                        },
+                        items = sitesList,
+                        inputTestTag = "add_blocked_site_input",
+                        buttonTestTag = "add_blocked_site_button"
+                    )
+                    GroupDivider()
+                    AddOnlyRuleInputBlock(
+                        title = stringResource(R.string.settings_blocked_keywords_title),
+                        note = stringResource(R.string.settings_blocked_keywords_note),
+                        placeholder = stringResource(R.string.settings_blocked_keywords_hint),
+                        value = keywordInput,
+                        onValueChange = { keywordInput = it },
+                        onAdd = {
+                            onAddBlockedKeyword(keywordInput)
+                            keywordInput = ""
+                        },
+                        items = keywordsList,
+                        inputTestTag = "add_blocked_keyword_input",
+                        buttonTestTag = "add_blocked_keyword_button"
                     )
                 }
             }
@@ -782,6 +863,105 @@ private fun LiveTiltMonitorRow(reading: SensorReading) {
                     size = Size(28.dp.toPx(), 6.dp.toPx()),
                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddOnlyRuleInputBlock(
+    title: String,
+    note: String,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onAdd: () -> Unit,
+    items: List<String>,
+    inputTestTag: String,
+    buttonTestTag: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(inputTestTag)
+            )
+            Button(
+                onClick = onAdd,
+                enabled = value.isNotBlank(),
+                shape = CircleShape,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(buttonTestTag)
+            ) {
+                Text(
+                    text = stringResource(R.string.action_add),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+        if (items.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items.forEach { entry ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = entry,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
             }
         }
     }

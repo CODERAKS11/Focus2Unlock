@@ -97,18 +97,42 @@ class CycleAndRewardEngineTest {
     }
 
     @Test
-    fun reconcileCycle_neverResetsCumulativeBankAfterTwoHours() {
+    fun consumeRewardSeconds_deductsBalanceAndLocksAtZero() {
         val start = 1_700_000_000_000L
         val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
+            rewardEarnedSeconds = 120,
+            stateName = CycleState.REWARD_READY.name
+        )
+
+        val (after45, deducted1) = CycleAndRewardEngine.consumeRewardSeconds(bank, 45)
+        assertEquals(45, deducted1)
+        assertEquals(75, CycleAndRewardEngine.availableRewardSeconds(after45))
+        assertEquals(CycleState.REWARD_READY, after45.state)
+
+        val (afterExhaust, deducted2) = CycleAndRewardEngine.consumeRewardSeconds(after45, 200)
+        assertEquals(75, deducted2)
+        assertEquals(0, CycleAndRewardEngine.availableRewardSeconds(afterExhaust))
+        assertEquals(CycleState.LOCKED, afterExhaust.state)
+    }
+
+    @Test
+    fun reconcileCycle_keepsSameDayRewardsAndResetsAtMidnight() {
+        val dayStart = CycleAndRewardEngine.dayStartMillis(1_766_174_400_000L)
+        val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, dayStart + 3_600_000L).copy(
             focusedSeconds = 25 * 60,
             rewardEarnedSeconds = 5 * 60,
             stateName = CycleState.REWARD_READY.name
         )
 
-        // Even 10 hours later, cumulative bank must stay intact.
-        val result = CycleAndRewardEngine.reconcileCycle(bank, start + 10 * 3_600_000L)
-        assertTrue(result is CycleReconcileResult.Unchanged)
-        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds((result as CycleReconcileResult.Unchanged).cycle))
+        // Same day 10 hours later -> reward balance stays intact.
+        val sameDay = CycleAndRewardEngine.reconcileCycle(bank, dayStart + 11 * 3_600_000L)
+        assertTrue(sameDay is CycleReconcileResult.Unchanged)
+        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds((sameDay as CycleReconcileResult.Unchanged).cycle))
+
+        // After 24:00 local midnight -> resets completely!
+        val nextMidnight = CycleAndRewardEngine.nextMidnightMillis(dayStart)
+        val afterMidnight = CycleAndRewardEngine.reconcileCycle(bank, nextMidnight + 1_000L)
+        assertTrue(afterMidnight is CycleReconcileResult.NeedsNewCycle)
     }
 
     @Test

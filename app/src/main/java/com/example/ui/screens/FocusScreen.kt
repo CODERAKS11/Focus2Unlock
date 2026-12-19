@@ -5,7 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,8 +61,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -332,24 +333,14 @@ private fun FocusHeader(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(
+            Image(
+                painter = painterResource(id = R.drawable.ic_launcher_f2u),
+                contentDescription = emblemCd,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(28.dp)
-                    .semantics { contentDescription = emblemCd }
-            ) {
-                drawCircle(
-                    color = primary,
-                    radius = size.minDimension * 0.44f,
-                    style = Stroke(width = 3.2f)
-                )
-                drawLine(
-                    color = primary,
-                    start = Offset(size.width * 0.28f, size.height * 0.5f),
-                    end = Offset(size.width * 0.72f, size.height * 0.5f),
-                    strokeWidth = 4.2f,
-                    cap = StrokeCap.Round
-                )
-            }
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+            )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = stringResource(R.string.app_name),
@@ -878,22 +869,25 @@ private fun SocialLockBanner(
     onOpenLockSetup: () -> Unit
 ) {
     val cycle = uiState.currentCycle
-    val state = cycle?.state ?: CycleState.LOCKED
     val needsPermissions = !uiState.hasUsageStatsAccess || !uiState.hasOverlayPermission
-    val rewardAvailableMin = if (cycle != null) {
-        ((cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds) / 60).coerceAtLeast(0)
-    } else 0
-    val maxBankMin = uiState.settings.maxCumulativeRewardMinutes.coerceAtLeast(1)
-    val bankProgress = (rewardAvailableMin.toFloat() / maxBankMin.toFloat()).coerceIn(0f, 1f)
+    val isFocusing = uiState.phase is SessionPhase.Running || uiState.phase is SessionPhase.Paused
+    val bankedSec = if (cycle != null) (cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds).coerceAtLeast(0) else 0
+    val remainingDailySec = (uiState.settings.maxRewardPerDayMinutes * 60 - uiState.rewardUsedTodaySeconds).coerceAtLeast(0)
+    val effectiveRewardSec = minOf(bankedSec, remainingDailySec)
+    val maxBankSec = (uiState.settings.maxCumulativeRewardMinutes * 60).coerceAtLeast(60)
+    val bankProgress = (effectiveRewardSec.toFloat() / maxBankSec.toFloat()).coerceIn(0f, 1f)
     val ratioLabel = "1/${uiState.settings.rewardRatioDenominator}"
-    val rewardLeftStr = formatRewardCountdown(uiState.rewardRemainingSeconds)
+    val formattedReward = formatRewardCountdown(effectiveRewardSec.toLong())
+    val hasRewards = effectiveRewardSec > 0
 
-    val containerColor = when (state) {
-        CycleState.REWARD_READY, CycleState.REWARD_ACTIVE -> MaterialTheme.colorScheme.secondaryContainer
+    val containerColor = when {
+        isFocusing -> MaterialTheme.colorScheme.surfaceContainerLow
+        hasRewards -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val accentColor = when (state) {
-        CycleState.REWARD_READY, CycleState.REWARD_ACTIVE -> MaterialTheme.colorScheme.secondary
+    val accentColor = when {
+        isFocusing -> MaterialTheme.colorScheme.primary
+        hasRewards -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.primary
     }
 
@@ -902,7 +896,7 @@ private fun SocialLockBanner(
         color = containerColor,
         border = BorderStroke(
             width = 1.dp,
-            color = accentColor.copy(alpha = if (state == CycleState.LOCKED) 0.22f else 0.45f)
+            color = accentColor.copy(alpha = if (!hasRewards || isFocusing) 0.25f else 0.45f)
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -919,36 +913,28 @@ private fun SocialLockBanner(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = if (state == CycleState.LOCKED) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        imageVector = if (isFocusing || !hasRewards) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        val title = when (state) {
-                            CycleState.REWARD_ACTIVE -> stringResource(R.string.cycle_banner_active_title, rewardLeftStr)
-                            CycleState.REWARD_READY -> stringResource(R.string.cycle_banner_ready_title, rewardAvailableMin)
+                        val title = when {
+                            isFocusing -> stringResource(R.string.cycle_banner_active_title, formattedReward)
+                            hasRewards -> stringResource(R.string.cycle_banner_ready_title, formattedReward)
                             else -> stringResource(R.string.cycle_banner_locked_title)
                         }
-                        val subtitle = when (state) {
-                            CycleState.REWARD_ACTIVE -> stringResource(R.string.cycle_banner_active_sub)
-                            CycleState.REWARD_READY -> stringResource(
-                                R.string.cycle_banner_ready_sub,
-                                uiState.settings.maxCumulativeRewardMinutes,
-                                uiState.settings.maxRewardPerPassMinutes
-                            )
-                            else -> stringResource(
-                                R.string.cycle_banner_locked_sub,
-                                ratioLabel,
-                                rewardAvailableMin,
-                                uiState.settings.maxCumulativeRewardMinutes
-                            )
+                        val subtitle = when {
+                            isFocusing -> stringResource(R.string.cycle_banner_active_sub)
+                            hasRewards -> stringResource(R.string.cycle_banner_ready_sub)
+                            else -> stringResource(R.string.cycle_banner_locked_sub, ratioLabel)
                         }
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = if (state == CycleState.REWARD_ACTIVE) JetBrainsMonoFontFamily else MaterialTheme.typography.titleSmall.fontFamily
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -962,69 +948,33 @@ private fun SocialLockBanner(
 
                 Spacer(Modifier.width(8.dp))
 
-                when {
-                    state == CycleState.REWARD_READY -> {
-                        Button(
-                            onClick = onUseReward,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondary,
-                                contentColor = MaterialTheme.colorScheme.onSecondary
-                            ),
-                            modifier = Modifier.testTag("use_reward_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_use_reward),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
-
-                    state == CycleState.REWARD_ACTIVE -> {
-                        OutlinedButton(
-                            onClick = onLockNow,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
-                            modifier = Modifier.testTag("lock_now_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_lock_now),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accentColor
-                            )
-                        }
-                    }
-
-                    needsPermissions -> {
-                        OutlinedButton(
-                            onClick = onOpenLockSetup,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                            modifier = Modifier.testTag("setup_lock_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_setup_lock),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                if (needsPermissions) {
+                    OutlinedButton(
+                        onClick = onOpenLockSetup,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        modifier = Modifier.testTag("setup_lock_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_setup_lock),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
-            if (state != CycleState.REWARD_ACTIVE && cycle != null) {
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { bankProgress },
-                    color = accentColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    strokeCap = StrokeCap.Round,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { bankProgress },
+                color = accentColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape)
+            )
         }
     }
 }

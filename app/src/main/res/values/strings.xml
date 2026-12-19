@@ -180,13 +180,13 @@
     <string name="label_session_saved_note">Saved to Journal</string>
     <string name="label_today">Today</string>
 
-    <!-- Cumulative Social Lock & Reward Bank -->
-    <string name="cycle_banner_locked_title">Socials locked</string>
-    <string name="cycle_banner_locked_sub">Earn reward at %1$s ratio · Bank %2$dm / %3$dm</string>
-    <string name="cycle_banner_ready_title">Reward banked · %1$dm</string>
-    <string name="cycle_banner_ready_sub">Bank cap %1$dm · Max %2$dm per pass</string>
-    <string name="cycle_banner_active_title">Reward active · %1$s</string>
-    <string name="cycle_banner_active_sub">Social apps unlocked until timer ends</string>
+    <!-- Daily Cumulative Social Lock & Reward Bank -->
+    <string name="cycle_banner_locked_title">Socials locked · 00:00</string>
+    <string name="cycle_banner_locked_sub">Earn reward at %1$s · Resets daily at 24:00</string>
+    <string name="cycle_banner_ready_title">Rewards left · %1$s</string>
+    <string name="cycle_banner_ready_sub">Deducts while in restricted apps · Resets at 24:00</string>
+    <string name="cycle_banner_active_title">Focus lock · %1$s rewards</string>
+    <string name="cycle_banner_active_sub">All restricted apps blocked while focusing</string>
     <string name="cycle_banner_daily_cap">Daily reward cap reached</string>
     <string name="action_use_reward">Use Reward</string>
     <string name="action_lock_now">Lock Now</string>
@@ -203,9 +203,11 @@
     <!-- Strict Lock Shield -->
     <string name="shield_title">%1$s is locked</string>
     <string name="shield_subtitle">Locked until you earn reward time by focusing. No early unlock in strict mode.</string>
-    <string name="shield_progress_label">Banked reward: %1$dm / %2$dm</string>
-    <string name="shield_cycle_reset">Earn reward at %1$s of focus time</string>
+    <string name="shield_subtitle_focusing">You are in an active focus session. Restricted apps stay strictly blocked until your timer ends.</string>
+    <string name="shield_progress_label">Rewards left today: %1$s / %2$dm</string>
+    <string name="shield_cycle_reset">Earn at %1$s ratio · Resets daily at 24:00</string>
     <string name="shield_strict_badge">STRICT EXAM LOCK</string>
+    <string name="shield_focus_badge">FOCUS SESSION ACTIVE</string>
 
     <!-- Prominent Disclosure -->
     <string name="disclosure_title">How app locking works</string>
@@ -260,14 +262,16 @@
     <!-- Foreground Monitor Service Notifications -->
     <string name="monitor_channel_name">Study Lock Status</string>
     <string name="monitor_channel_desc">Shows current social-app lock or active reward countdown</string>
-    <string name="monitor_locked_title">Socials locked</string>
-    <string name="monitor_locked_body">Focus %1$dm more to earn your break</string>
-    <string name="monitor_reward_title">Reward active · %1$s left</string>
-    <string name="monitor_reward_body">Blocked apps will re-lock automatically</string>
+    <string name="monitor_locked_title">Socials locked · 00:00</string>
+    <string name="monitor_locked_body">Focus to earn rewards (resets daily at 24:00)</string>
+    <string name="monitor_reward_bank_title">Rewards left · %1$s</string>
+    <string name="monitor_reward_bank_body">Auto-deducts in restricted apps · Resets at 24:00</string>
+    <string name="monitor_reward_title">Using %1$s · %2$s left</string>
+    <string name="monitor_reward_body">Auto-deducting reward time · Resets at 24:00</string>
     <string name="monitor_warning_title">1 minute of reward left</string>
-    <string name="monitor_warning_body">Wrap up — social apps lock again in 60s</string>
+    <string name="monitor_warning_body">Wrap up — restricted apps lock automatically at 00:00</string>
     <string name="monitor_focus_running_title">Focusing · %1$s left</string>
-    <string name="monitor_focus_running_body">Timer runs in background while display is off</string>
+    <string name="monitor_focus_running_body">Restricted apps blocked · Display off safe</string>
 
     <!-- 5s Flip-Wait & Lift Confirmation -->
     <string name="waiting_flip_title">Flip face down · %1$ds</string>
@@ -292,4 +296,31 @@
     <string name="settings_privacy_title">100% On-Device Data</string>
     <string name="settings_privacy_desc">Focus sessions, streaks, blocked app choices, and tilt readings stay strictly on your phone. No account, ads, or cloud tracking.</string>
     <string name="label_version_format">Version %1$s</string>
+
+    <!-- Safe Web & Adult Content Filter -->
+    <string name="web_filter_service_label">Focus2Unlock Safe Web Filter</string>
+    <string name="web_filter_accessibility_desc">Used strictly on your device to check browser address bars and search queries for adult content or your blocked sites and keywords, then redirect back to Focus2Unlock. Zero browsing data leaves your phone.</string>
+    <string name="settings_section_web_filter">Safe Web &amp; Adult Block</string>
+    <string name="settings_web_filter_title">Kid-safe adult site block</string>
+    <string name="settings_web_filter_desc">Enabled by default · Turning off or editing is locked</string>
+    <string name="settings_web_filter_service_title">Browser filter protection</string>
+    <string name="settings_web_filter_service_active">Active — blocks adult &amp; added sites in browsers</string>
+    <string name="settings_web_filter_service_needed">Enable Web Filter Access to block inside browsers</string>
+    <string name="settings_blocked_sites_title">Additional blocked websites</string>
+    <string name="settings_blocked_sites_hint">e.g. reddit.com</string>
+    <string name="settings_blocked_sites_note">Add-only while locked — sites cannot be removed</string>
+    <string name="settings_blocked_keywords_title">Blocked keywords</string>
+    <string name="settings_blocked_keywords_hint">e.g. shorts, memes</string>
+    <string name="settings_blocked_keywords_note">Add-only while locked — keywords cannot be removed</string>
+    <string name="action_add">Add</string>
+    <string name="web_filter_disclosure_title">Enable Browser Web Filter</string>
+    <string name="web_filter_disclosure_body">To block adult websites, custom sites, and blocked keywords inside browsers (including incognito tabs) and redirect straight back to Focus2Unlock, Android requires Web Filter Access (Accessibility Service). Focus2Unlock checks address bars strictly on your device and never stores, uploads, or shares browsing history.</string>
+    <string name="snackbar_site_added">Site added to permanent blocklist</string>
+    <string name="snackbar_site_invalid">Enter a valid domain like example.com</string>
+    <string name="snackbar_keyword_added">Keyword added to permanent blocklist</string>
+    <string name="snackbar_web_blocked_adult">Adult content blocked — back to Focus2Unlock</string>
+    <string name="snackbar_web_blocked_site">Blocked website — back to Focus2Unlock</string>
+    <string name="snackbar_web_blocked_keyword">Blocked keyword — back to Focus2Unlock</string>
+    <string name="onboarding_perm_web_title">Safe Web Filter</string>
+    <string name="onboarding_perm_web_desc">Blocks adult &amp; custom sites in browsers</string>
 </resources>

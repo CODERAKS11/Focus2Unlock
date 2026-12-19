@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,8 +46,8 @@ import com.example.ui.theme.FaceDownTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 /**
- * Calm, strict non-bypassable lock screen shown when a student opens a blocked social app
- * while no reward pass is active. Shows cumulative banked reward and earning ratio.
+ * Fallback strict lock shield Activity when Display Over Other Apps permission isn't granted.
+ * Displays the new Focus2Unlock emblem, exact accumulated reward balance (MM:SS), and 24:00 reset.
  */
 class LockShieldActivity : ComponentActivity() {
 
@@ -58,10 +59,11 @@ class LockShieldActivity : ComponentActivity() {
         val bankedSeconds = intent.getIntExtra(EXTRA_BANKED_REWARD_SECONDS, 0).coerceAtLeast(0)
         val maxCumulativeSeconds = intent.getIntExtra(EXTRA_MAX_CUMULATIVE_SECONDS, 30 * 60).coerceAtLeast(60)
         val ratioDenominator = intent.getIntExtra(EXTRA_RATIO_DENOMINATOR, 5).coerceIn(5, 10)
+        val isFocusingNow = intent.getBooleanExtra(EXTRA_IS_FOCUSING_NOW, false)
         val progress = (bankedSeconds.toFloat() / maxCumulativeSeconds.toFloat()).coerceIn(0f, 1f)
+        val formattedLeft = "%02d:%02d".format(bankedSeconds / 60, bankedSeconds % 60)
 
         setContent {
-            // Back button sends user safely to home screen instead of back into blocked social app.
             BackHandler {
                 val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
@@ -93,31 +95,25 @@ class LockShieldActivity : ComponentActivity() {
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = stringResource(R.string.shield_strict_badge),
+                                text = stringResource(if (isFocusingNow) R.string.shield_focus_badge else R.string.shield_strict_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                             )
                         }
 
-                        Spacer(Modifier.height(28.dp))
+                        Spacer(Modifier.height(26.dp))
 
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_f2u),
+                            contentDescription = stringResource(R.string.cd_app_emblem),
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(88.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(40.dp)
-                            )
-                        }
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                        )
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(22.dp))
 
                         Text(
                             text = stringResource(R.string.shield_title, appLabel),
@@ -129,13 +125,13 @@ class LockShieldActivity : ComponentActivity() {
                         Spacer(Modifier.height(10.dp))
 
                         Text(
-                            text = stringResource(R.string.shield_subtitle),
+                            text = stringResource(if (isFocusingNow) R.string.shield_subtitle_focusing else R.string.shield_subtitle),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(Modifier.height(28.dp))
+                        Spacer(Modifier.height(26.dp))
 
                         Surface(
                             shape = MaterialTheme.shapes.large,
@@ -149,7 +145,7 @@ class LockShieldActivity : ComponentActivity() {
                                 Text(
                                     text = stringResource(
                                         R.string.shield_progress_label,
-                                        bankedSeconds / 60,
+                                        formattedLeft,
                                         maxCumulativeSeconds / 60
                                     ),
                                     style = MaterialTheme.typography.titleSmall.copy(
@@ -211,5 +207,6 @@ class LockShieldActivity : ComponentActivity() {
         const val EXTRA_BANKED_REWARD_SECONDS = "extra_banked_reward_seconds"
         const val EXTRA_MAX_CUMULATIVE_SECONDS = "extra_max_cumulative_seconds"
         const val EXTRA_RATIO_DENOMINATOR = "extra_ratio_denominator"
+        const val EXTRA_IS_FOCUSING_NOW = "extra_is_focusing_now"
     }
 }

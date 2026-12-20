@@ -111,6 +111,40 @@ object CycleAndRewardEngine {
     }
 
     /**
+     * Credits a watched rewarded-ad bonus (default +2 min / 120s) into today's cumulative
+     * reward bank, bounded by maxCumulativeRewardMinutes and remaining daily reward allowance.
+     * Returns the updated cycle and the actual seconds added.
+     */
+    fun applyAdReward(
+        cycle: BlockCycleEntity,
+        rewardSeconds: Int,
+        settings: UserSettings,
+        rewardUsedTodaySeconds: Int = 0
+    ): Pair<BlockCycleEntity, Int> {
+        val currentAvailable = availableRewardSeconds(cycle)
+        val maxCumulativeSec = settings.maxCumulativeRewardMinutes.coerceIn(5, 180) * 60
+        val remainingDaily = (settings.maxRewardPerDayMinutes.coerceIn(1, 240) * 60 - rewardUsedTodaySeconds)
+            .coerceAtLeast(0)
+        val targetAvailable = (currentAvailable + rewardSeconds.coerceAtLeast(0))
+            .coerceAtMost(maxCumulativeSec)
+            .coerceAtMost(remainingDaily)
+        val actualAdded = (targetAvailable - currentAvailable).coerceAtLeast(0)
+        if (actualAdded <= 0) {
+            return cycle to 0
+        }
+        val newEarnedTotal = cycle.rewardUsedSeconds + targetAvailable
+        val nextState = when {
+            cycle.state == CycleState.REWARD_ACTIVE -> CycleState.REWARD_ACTIVE
+            targetAvailable > 0 -> CycleState.REWARD_READY
+            else -> CycleState.LOCKED
+        }
+        return cycle.copy(
+            rewardEarnedSeconds = newEarnedTotal,
+            stateName = nextState.name
+        ) to actualAdded
+    }
+
+    /**
      * Auto-deducts real seconds spent inside a restricted social app from today's bank.
      * Returns updated cycle and actual seconds deducted.
      */

@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import com.example.ads.RewardedAdManager
 import com.example.data.ActiveSessionStore
 import com.example.data.AppDatabase
 import com.example.data.FocusRepository
@@ -20,6 +21,8 @@ class FaceDownApp : Application() {
         private set
     lateinit var feedbackManager: FeedbackManager
         private set
+    lateinit var rewardedAdManager: RewardedAdManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -34,6 +37,9 @@ class FaceDownApp : Application() {
         flipSensorMonitor = FlipSensorMonitor(this)
         feedbackManager = FeedbackManager(this).also {
             it.createNotificationChannel()
+        }
+        rewardedAdManager = RewardedAdManager(this).also {
+            it.initializeAsync()
         }
         WidgetUpdater.scheduleMidnightRefresh(this)
     }

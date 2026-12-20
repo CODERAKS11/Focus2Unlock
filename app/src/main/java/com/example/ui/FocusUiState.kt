@@ -83,6 +83,8 @@ data class FocusUiState(
     val hasWebFilterAccess: Boolean = false,
     val isDnsVpnRunning: Boolean = false,
     val webBlockedTodayCount: Int = 0,
+    val isRewardedAdReady: Boolean = false,
+    val isRewardedAdLoading: Boolean = false,
     val showGuideSheet: Boolean = false,
     val isInitialSetupFlow: Boolean = false,
     val showDisclosureSheet: Boolean = false,

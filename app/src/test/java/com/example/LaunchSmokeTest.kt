@@ -37,6 +37,7 @@ class LaunchSmokeTest {
         composeRule.onNodeWithTag("guide_got_it_button").performClick()
         composeRule.waitForIdle()
 
+        assert(composeRule.onAllNodesWithTag("watch_ad_reward_button").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("start_focus_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_tab_journal").performClick()
@@ -44,6 +45,8 @@ class LaunchSmokeTest {
 
         composeRule.onNodeWithTag("nav_tab_settings").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("watch_ad_reward_button"))
+        composeRule.onNodeWithTag("watch_ad_reward_button").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("open_adult_filter_button"))
         composeRule.onNodeWithTag("open_adult_filter_button").performClick()
         composeRule.waitForIdle()

@@ -84,7 +84,8 @@ class MainActivity : ComponentActivity() {
             preferencesRepository = app.preferencesRepository,
             activeSessionStore = app.activeSessionStore,
             sensorMonitor = app.flipSensorMonitor,
-            feedbackManager = app.feedbackManager
+            feedbackManager = app.feedbackManager,
+            rewardedAdManager = app.rewardedAdManager
         )
     }
 
@@ -147,7 +148,10 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_RESUME -> viewModel.startSensorListening()
+                        Lifecycle.Event.ON_RESUME -> {
+                            viewModel.startSensorListening()
+                            (application as FaceDownApp).rewardedAdManager.loadAd()
+                        }
                         Lifecycle.Event.ON_PAUSE -> viewModel.stopSensorListening()
                         else -> Unit
                     }
@@ -332,6 +336,25 @@ class MainActivity : ComponentActivity() {
                                             onOpenBlockedApps = viewModel::openBlockedAppsSheet,
                                             onOpenDisclosure = viewModel::openDisclosureSheet,
                                             onOpenAdultFilterScreen = viewModel::openAdultFilterScreen,
+                                            onWatchAdForReward = {
+                                                if (uiState.isSessionActive) return@SettingsScreen
+                                                val cycle = uiState.currentCycle
+                                                val bankedSec = if (cycle != null) {
+                                                    (cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds).coerceAtLeast(0)
+                                                } else 0
+                                                val remainingDailySec = (uiState.settings.maxRewardPerDayMinutes * 60 - uiState.rewardUsedTodaySeconds).coerceAtLeast(0)
+                                                val maxBankSec = (uiState.settings.maxCumulativeRewardMinutes * 60).coerceAtLeast(60)
+                                                if (bankedSec >= maxBankSec || bankedSec >= remainingDailySec) {
+                                                    viewModel.notifyAdBankFull()
+                                                } else {
+                                                    (application as FaceDownApp).rewardedAdManager.showAd(
+                                                        activity = this@MainActivity,
+                                                        onRewardEarned = viewModel::grantAdReward,
+                                                        onLoading = viewModel::notifyAdLoading,
+                                                        onUnavailable = viewModel::notifyAdUnavailable
+                                                    )
+                                                }
+                                            },
                                             onPinStreakWidget = {
                                                 viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinStreakWidget(context))
                                             },

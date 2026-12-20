@@ -6,8 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
-import com.example.ads.RewardedAdManager
-import com.example.ads.RewardedAdState
 import com.example.blocker.AppLockMonitorService
 import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.FocusSessionAlarmReceiver
@@ -50,8 +48,7 @@ class FocusViewModel(
     private val preferencesRepository: UserPreferencesRepository,
     private val activeSessionStore: ActiveSessionStore,
     private val sensorMonitor: FlipSensorMonitor,
-    private val feedbackManager: FeedbackManager,
-    private val rewardedAdManager: RewardedAdManager
+    private val feedbackManager: FeedbackManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -162,17 +159,6 @@ class FocusViewModel(
         viewModelScope.launch {
             preferencesRepository.webBlockedTodayCount.collect { count ->
                 _uiState.update { it.copy(webBlockedTodayCount = count) }
-            }
-        }
-
-        viewModelScope.launch {
-            rewardedAdManager.adState.collect { state ->
-                _uiState.update {
-                    it.copy(
-                        isRewardedAdReady = state is RewardedAdState.Ready,
-                        isRewardedAdLoading = state is RewardedAdState.Loading
-                    )
-                }
             }
         }
 
@@ -892,43 +878,6 @@ class FocusViewModel(
         }
     }
 
-    fun grantAdReward() {
-        viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val settings = _uiState.value.settings
-            val cycle = focusRepository.ensureCurrentCycle(settings, now) { consumed ->
-                preferencesRepository.addRewardUsedTodaySeconds(consumed, now)
-            }
-            val usedToday = preferencesRepository.getRewardUsedTodaySeconds(now)
-            val (updated, addedSec) = CycleAndRewardEngine.applyAdReward(
-                cycle = cycle,
-                rewardSeconds = RewardedAdManager.REWARD_DURATION_SECONDS,
-                settings = settings,
-                rewardUsedTodaySeconds = usedToday
-            )
-            if (addedSec > 0) {
-                focusRepository.updateCycle(updated)
-                refreshWidgets()
-                syncMonitorService()
-                _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_ad_reward_earned))
-            } else {
-                _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_ad_bank_full))
-            }
-        }
-    }
-
-    fun notifyAdLoading() {
-        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_ad_loading))
-    }
-
-    fun notifyAdUnavailable() {
-        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_ad_unavailable))
-    }
-
-    fun notifyAdBankFull() {
-        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_ad_bank_full))
-    }
-
     fun resetAfterComplete() {
         suppressLiftUntilElapsed = 0L
         _uiState.update {
@@ -1177,8 +1126,7 @@ class FocusViewModel(
         private val preferencesRepository: UserPreferencesRepository,
         private val activeSessionStore: ActiveSessionStore,
         private val sensorMonitor: FlipSensorMonitor,
-        private val feedbackManager: FeedbackManager,
-        private val rewardedAdManager: RewardedAdManager
+        private val feedbackManager: FeedbackManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1188,8 +1136,7 @@ class FocusViewModel(
                 preferencesRepository = preferencesRepository,
                 activeSessionStore = activeSessionStore,
                 sensorMonitor = sensorMonitor,
-                feedbackManager = feedbackManager,
-                rewardedAdManager = rewardedAdManager
+                feedbackManager = feedbackManager
             ) as T
         }
     }

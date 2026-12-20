@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,7 +37,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NearMe
-import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -47,8 +45,6 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -82,7 +78,6 @@ import com.example.data.SensorReading
 import com.example.data.ThemeMode
 import com.example.data.UserSettings
 import com.example.ui.FocusUiState
-import com.example.ui.SessionPhase
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlin.math.atan2
 
@@ -106,7 +101,6 @@ fun SettingsScreen(
     onOpenBlockedApps: () -> Unit,
     onOpenDisclosure: () -> Unit,
     onOpenAdultFilterScreen: () -> Unit,
-    onWatchAdForReward: () -> Unit,
     onPinStreakWidget: () -> Unit,
     onPinTodayWidget: () -> Unit,
     onSetFlipToStart: (Boolean) -> Unit,
@@ -281,100 +275,6 @@ fun SettingsScreen(
                         onCheckedChange = onSetStrictRuleGuard,
                         testTag = "switch_strict_guard"
                     )
-                }
-            }
-
-            item(key = "bonus_reward_section") {
-                val cycle = uiState.currentCycle
-                val isFocusing = uiState.phase is SessionPhase.Running || uiState.phase is SessionPhase.Paused
-                val bankedSec = if (cycle != null) {
-                    (cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds).coerceAtLeast(0)
-                } else 0
-                val remainingDailySec = (settings.maxRewardPerDayMinutes * 60 - uiState.rewardUsedTodaySeconds).coerceAtLeast(0)
-                val effectiveRewardSec = minOf(bankedSec, remainingDailySec)
-                val maxBankSec = (settings.maxCumulativeRewardMinutes * 60).coerceAtLeast(60)
-                val canAddMoreReward = bankedSec < maxBankSec && bankedSec < remainingDailySec
-                val formattedReward = "%02d:%02d".format(effectiveRewardSec / 60, effectiveRewardSec % 60)
-
-                val subtitleText = when {
-                    isFocusing -> stringResource(R.string.settings_ad_reward_paused_focus)
-                    !canAddMoreReward -> stringResource(R.string.settings_ad_reward_bank_full)
-                    else -> stringResource(R.string.settings_ad_reward_desc, formattedReward)
-                }
-
-                SettingsGroupCard(title = stringResource(R.string.settings_section_ad_reward)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayCircleOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.settings_ad_reward_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = subtitleText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        FilledTonalButton(
-                            onClick = onWatchAdForReward,
-                            enabled = !isFocusing && canAddMoreReward,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("watch_ad_reward_button")
-                        ) {
-                            if (!canAddMoreReward) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.action_watch_ad_bank_full),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            } else if (uiState.isRewardedAdLoading) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.action_watch_ad_loading),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayCircleOutline,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.action_watch_ad_reward),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
                 }
             }
 

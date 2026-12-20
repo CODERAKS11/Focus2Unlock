@@ -40,10 +40,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
 
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3135448824794359~1119824052" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"

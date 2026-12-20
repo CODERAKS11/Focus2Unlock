@@ -39,8 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * - Blocks custom websites, keyword-matched domains, and built-in adult domains immediately (NXDOMAIN).
  * - Forwards all remaining DNS queries via a protect()'d socket to Cloudflare for Families (1.1.1.3)
- *   with AdGuard Family (94.140.14.15) fallback, blocking millions of adult domains automatically
- *   across all browsers, incognito tabs, and in-app WebViews.
+ *   with OpenDNS FamilyShield (208.67.222.123) fallback, blocking millions of adult domains
+ *   automatically across all browsers, incognito tabs, and in-app WebViews without breaking AdMob.
  */
 class SafeDnsVpnService : VpnService() {
 
@@ -322,12 +322,13 @@ class SafeDnsVpnService : VpnService() {
         private const val VIRTUAL_DNS_IP = "10.8.0.1"
         private const val DNS_PORT = 53
 
-        // Cloudflare for Families (blocks malware + adult content) with AdGuard Family DNS fallback.
+        // Cloudflare for Families + OpenDNS FamilyShield fallback:
+        // blocks adult + malware domains without blocking Google AdMob rewarded ads.
         private val UPSTREAM_FAMILY_DNS = listOf(
             "1.1.1.3",
             "1.0.0.3",
-            "94.140.14.15",
-            "94.140.15.16"
+            "208.67.222.123",
+            "208.67.220.123"
         )
 
         const val PRIVATE_DNS_HOSTNAME = "family.adguard-dns.com"

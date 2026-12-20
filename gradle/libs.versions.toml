@@ -42,7 +42,6 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 glance = "1.2.0"
 workManager = "2.12.0"
-playServicesAds = "25.6.0"
 
 
 [libraries]
@@ -100,7 +99,6 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workManager" }
-play-services-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "playServicesAds" }
 
 
 [plugins]

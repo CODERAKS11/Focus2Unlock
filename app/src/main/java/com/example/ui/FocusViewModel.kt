@@ -11,7 +11,6 @@ import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.FocusSessionAlarmReceiver
 import com.example.blocker.PermissionHelper
 import com.example.blocker.AdultContentFilter
-import com.example.blocker.SafeDnsVpnService
 import com.example.blocker.WebBlockReason
 import com.example.blocker.WebFilterAccessibilityService
 import com.example.data.ActiveSessionStore
@@ -57,8 +56,7 @@ class FocusViewModel(
             hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
             hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
             hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
-            hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext),
-            isDnsVpnRunning = SafeDnsVpnService.isRunning.value
+            hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
         )
     )
     val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
@@ -147,12 +145,6 @@ class FocusViewModel(
         viewModelScope.launch {
             sensorMonitor.reading.collect { reading ->
                 onSensorUpdate(reading)
-            }
-        }
-
-        viewModelScope.launch {
-            SafeDnsVpnService.isRunning.collect { running ->
-                _uiState.update { it.copy(isDnsVpnRunning = running) }
             }
         }
 
@@ -323,8 +315,7 @@ class FocusViewModel(
                 hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
                 hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
                 hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
-                hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext),
-                isDnsVpnRunning = SafeDnsVpnService.isRunning.value
+                hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
             )
         }
         syncMonitorService()
@@ -928,18 +919,6 @@ class FocusViewModel(
     fun openAdultFilterScreen() { _uiState.update { it.copy(showAdultFilterScreen = true) } }
     fun closeAdultFilterScreen() { _uiState.update { it.copy(showAdultFilterScreen = false) } }
 
-    fun openDnsVpnDisclosure() { _uiState.update { it.copy(showDnsVpnDisclosureDialog = true) } }
-    fun dismissDnsVpnDisclosure() { _uiState.update { it.copy(showDnsVpnDisclosureDialog = false) } }
-
-    fun notifyDnsVpnEnabled() {
-        _uiState.update { it.copy(isDnsVpnRunning = true) }
-        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_vpn_enabled))
-    }
-
-    fun notifyDnsVpnDenied() {
-        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_vpn_denied))
-    }
-
     fun notifyDnsCopied() {
         _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_copied))
     }
@@ -947,24 +926,32 @@ class FocusViewModel(
     fun openWebFilterDisclosure() { _uiState.update { it.copy(showWebFilterDisclosureDialog = true) } }
     fun dismissWebFilterDisclosure() { _uiState.update { it.copy(showWebFilterDisclosureDialog = false) } }
 
-    fun addCustomBlockedSite(rawSite: String) {
-        val normalized = AdultContentFilter.normalizeSiteInput(rawSite)
-        if (normalized.isEmpty()) {
+    fun addCustomBlockedSite(rawSites: String) {
+        val parsed = AdultContentFilter.parseSitesList(rawSites)
+        if (parsed.isEmpty()) {
             _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_site_invalid))
             return
         }
         viewModelScope.launch {
-            preferencesRepository.addCustomBlockedSite(normalized)
-            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_site_added))
+            preferencesRepository.addCustomBlockedSites(parsed)
+            _events.emit(
+                FocusEvent.ShowSnackbar(
+                    if (parsed.size > 1) R.string.snackbar_sites_added else R.string.snackbar_site_added
+                )
+            )
         }
     }
 
-    fun addCustomBlockedKeyword(rawKeyword: String) {
-        val normalized = AdultContentFilter.normalizeKeywordInput(rawKeyword)
-        if (normalized.isEmpty()) return
+    fun addCustomBlockedKeyword(rawKeywords: String) {
+        val parsed = AdultContentFilter.parseKeywordsList(rawKeywords)
+        if (parsed.isEmpty()) return
         viewModelScope.launch {
-            preferencesRepository.addCustomBlockedKeyword(normalized)
-            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_keyword_added))
+            preferencesRepository.addCustomBlockedKeywords(parsed)
+            _events.emit(
+                FocusEvent.ShowSnackbar(
+                    if (parsed.size > 1) R.string.snackbar_keywords_added else R.string.snackbar_keyword_added
+                )
+            )
         }
     }
 

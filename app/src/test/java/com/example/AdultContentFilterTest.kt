@@ -31,6 +31,28 @@ class AdultContentFilterTest {
     }
 
     @Test
+    fun enforcesKeywordChecksInsideCompoundAndEncodedUrls() {
+        val blockedUrls = listOf(
+            "https://www.bestporn.com/watch",
+            "https://example.com/free_pornvideo/123",
+            "https://site.org/nsfw_pics",
+            "https://google.com/search?q=hentai%2Bvideos",
+            "https://example.net/xxx-movies/watch",
+            "https://site.com/nude_gallery"
+        )
+        blockedUrls.forEach { url ->
+            val match = AdultContentFilter.evaluateBrowserText(
+                rawText = url,
+                adultFilterEnabled = true,
+                customBlockedSites = emptySet(),
+                customBlockedKeywords = emptySet()
+            )
+            assertNotNull("Expected URL to be blocked by keyword check: $url", match)
+            assertEquals(WebBlockReason.ADULT_CONTENT, match!!.reason)
+        }
+    }
+
+    @Test
     fun blocksExplicitKeywordsWithoutFalsePositivesOnStudyWords() {
         val blocked = AdultContentFilter.evaluateBrowserText(
             rawText = "https://google.com/search?q=free+porn+videos",
@@ -47,6 +69,7 @@ class AdultContentFilterTest {
             "https://khanacademy.org/science/physics",
             "https://example.edu/class/data-analysis",
             "https://docs.android.com/essex-guide",
+            "https://en.wikipedia.org/wiki/Cockpit",
             "https://youtube.com/results?search_query=organic+chemistry"
         )
         safeQueries.forEach { url ->
@@ -58,7 +81,7 @@ class AdultContentFilterTest {
     }
 
     @Test
-    fun blocksCustomAddedSitesAndKeywords() {
+    fun blocksCustomAddedSitesAndSubstringKeywordsInsideUrls() {
         val siteMatch = AdultContentFilter.evaluateBrowserText(
             rawText = "https://old.reddit.com/r/memes",
             adultFilterEnabled = true,
@@ -68,14 +91,35 @@ class AdultContentFilterTest {
         assertNotNull(siteMatch)
         assertEquals(WebBlockReason.CUSTOM_SITE, siteMatch!!.reason)
 
-        val kwMatch = AdultContentFilter.evaluateBrowserText(
-            rawText = "https://google.com/search?q=funny+shorts",
+        val embeddedKwMatch = AdultContentFilter.evaluateBrowserText(
+            rawText = "https://www.instagram.com/reels/CxYz123/",
+            adultFilterEnabled = true,
+            customBlockedSites = emptySet(),
+            customBlockedKeywords = setOf("reel")
+        )
+        assertNotNull(embeddedKwMatch)
+        assertEquals(WebBlockReason.CUSTOM_KEYWORD, embeddedKwMatch!!.reason)
+
+        val pathKwMatch = AdultContentFilter.evaluateBrowserText(
+            rawText = "https://youtube.com/shorts/abc123",
             adultFilterEnabled = true,
             customBlockedSites = emptySet(),
             customBlockedKeywords = setOf("shorts")
         )
-        assertNotNull(kwMatch)
-        assertEquals(WebBlockReason.CUSTOM_KEYWORD, kwMatch!!.reason)
+        assertNotNull(pathKwMatch)
+        assertEquals(WebBlockReason.CUSTOM_KEYWORD, pathKwMatch!!.reason)
+    }
+
+    @Test
+    fun parsesMultipleCommaSeparatedSitesAndKeywords() {
+        assertEquals(
+            listOf("reddit.com", "twitch.tv", "example.com"),
+            AdultContentFilter.parseSitesList("reddit.com, https://www.Twitch.tv/live, invalid item, example.com, reddit.com")
+        )
+        assertEquals(
+            listOf("shorts", "memes", "gaming"),
+            AdultContentFilter.parseKeywordsList("shorts,  Memes , , gaming, shorts")
+        )
     }
 
     @Test

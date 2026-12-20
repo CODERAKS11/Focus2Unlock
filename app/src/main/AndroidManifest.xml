@@ -134,20 +134,6 @@
                 android:resource="@xml/web_filter_accessibility" />
         </service>
 
-        <service
-            android:name=".blocker.SafeDnsVpnService"
-            android:exported="true"
-            android:foregroundServiceType="specialUse"
-            android:label="@string/dns_vpn_service_label"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Local split-tunnel Family DNS filter that blocks adult websites and user-added domains/keywords on-device." />
-        </service>
-
     </application>
 
 </manifest>

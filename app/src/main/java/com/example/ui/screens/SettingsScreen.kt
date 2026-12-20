@@ -279,12 +279,10 @@ fun SettingsScreen(
             }
 
             item(key = "adult_filter_entry") {
-                val activeLayers = (if (uiState.isDnsVpnRunning) 1 else 0) +
-                    (if (uiState.hasWebFilterAccess) 1 else 0)
-                val statusText = when (activeLayers) {
-                    2 -> stringResource(R.string.settings_adult_status_both)
-                    1 -> stringResource(R.string.settings_adult_status_one)
-                    else -> stringResource(R.string.settings_adult_status_none)
+                val statusText = if (uiState.hasWebFilterAccess) {
+                    stringResource(R.string.settings_adult_status_active)
+                } else {
+                    stringResource(R.string.settings_adult_status_none)
                 }
                 SettingsGroupCard(title = stringResource(R.string.settings_adult_entry_section)) {
                     ActionSettingRow(

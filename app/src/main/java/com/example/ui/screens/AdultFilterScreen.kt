@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,7 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.blocker.SafeDnsVpnService
+import com.example.blocker.AdultContentFilter
 import com.example.ui.FocusUiState
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
@@ -65,7 +64,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 fun AdultFilterScreen(
     uiState: FocusUiState,
     onBack: () -> Unit,
-    onEnableDnsVpn: () -> Unit,
     onOpenWebFilterDisclosure: () -> Unit,
     onOpenNetworkSettings: () -> Unit,
     onDnsCopied: () -> Unit,
@@ -78,9 +76,7 @@ fun AdultFilterScreen(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val settings = uiState.settings
-    val dnsActive = uiState.isDnsVpnRunning
     val browserActive = uiState.hasWebFilterAccess
-    val activeLayers = (if (dnsActive) 1 else 0) + (if (browserActive) 1 else 0)
     val sitesList = settings.customBlockedSites.sorted()
     val keywordsList = settings.customBlockedKeywords.sorted()
 
@@ -138,16 +134,15 @@ fun AdultFilterScreen(
             }
 
             item(key = "hero_status") {
-                val isProtected = activeLayers >= 1
-                val accent = if (activeLayers == 2) MaterialTheme.colorScheme.secondary
+                val accent = if (browserActive) MaterialTheme.colorScheme.secondary
                 else MaterialTheme.colorScheme.primary
                 Surface(
                     shape = MaterialTheme.shapes.large,
-                    color = if (activeLayers == 2) MaterialTheme.colorScheme.secondaryContainer
+                    color = if (browserActive) MaterialTheme.colorScheme.secondaryContainer
                     else MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(
                         1.dp,
-                        accent.copy(alpha = if (isProtected) 0.45f else 0.25f)
+                        accent.copy(alpha = if (browserActive) 0.45f else 0.25f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -159,7 +154,7 @@ fun AdultFilterScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = if (activeLayers == 2) Icons.Rounded.VerifiedUser else Icons.Rounded.Shield,
+                                    imageVector = if (browserActive) Icons.Rounded.VerifiedUser else Icons.Rounded.Shield,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(28.dp)
@@ -167,10 +162,10 @@ fun AdultFilterScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = when (activeLayers) {
-                                            2 -> stringResource(R.string.settings_adult_status_both)
-                                            1 -> stringResource(R.string.settings_adult_status_one)
-                                            else -> stringResource(R.string.settings_adult_status_none)
+                                        text = if (browserActive) {
+                                            stringResource(R.string.settings_adult_status_active)
+                                        } else {
+                                            stringResource(R.string.settings_adult_status_none)
                                         },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onBackground
@@ -231,25 +226,7 @@ fun AdultFilterScreen(
 
             item(key = "layers") {
                 FilterGroupCard(title = stringResource(R.string.adult_filter_layers_title)) {
-                    // Layer 1: Local split-tunnel Family DNS Firewall (VPN)
-                    ProtectionLayerRow(
-                        icon = Icons.Rounded.VpnKey,
-                        title = stringResource(R.string.adult_filter_dns_title),
-                        subtitle = if (dnsActive) {
-                            stringResource(R.string.adult_filter_dns_desc_active)
-                        } else {
-                            stringResource(R.string.adult_filter_dns_desc_needed)
-                        },
-                        active = dnsActive,
-                        actionLabel = stringResource(R.string.action_enable_admin),
-                        onAction = onEnableDnsVpn,
-                        testTag = "enable_dns_vpn_button"
-                    )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                    // Layer 2: Browser URL & Keyword Shield (Accessibility)
+                    // Browser URL & Keyword Shield (Accessibility — zero VPN required)
                     ProtectionLayerRow(
                         icon = Icons.Rounded.Language,
                         title = stringResource(R.string.adult_filter_browser_title),
@@ -300,7 +277,7 @@ fun AdultFilterScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = SafeDnsVpnService.PRIVATE_DNS_HOSTNAME,
+                                text = AdultContentFilter.PRIVATE_DNS_HOSTNAME,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = JetBrainsMonoFontFamily
                                 ),
@@ -312,7 +289,7 @@ fun AdultFilterScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    clipboardManager.setText(AnnotatedString(SafeDnsVpnService.PRIVATE_DNS_HOSTNAME))
+                                    clipboardManager.setText(AnnotatedString(AdultContentFilter.PRIVATE_DNS_HOSTNAME))
                                     onDnsCopied()
                                 },
                                 shape = CircleShape,
@@ -535,7 +512,8 @@ private fun LockedAddOnlyBlock(
             OutlinedTextField(
                 value = value,
                 onValueChange = onValueChange,
-                singleLine = true,
+                singleLine = false,
+                maxLines = 3,
                 placeholder = {
                     Text(
                         text = placeholder,

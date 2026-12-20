@@ -1,16 +1,12 @@
 package com.example
 
-import android.app.Activity
 import android.content.Intent
-import android.net.VpnService
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -57,7 +53,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.PermissionHelper
-import com.example.blocker.SafeDnsVpnService
 import com.example.blocker.WebFilterAccessibilityService
 import com.example.ui.AppDestination
 import com.example.ui.FocusEvent
@@ -125,17 +120,6 @@ class MainActivity : ComponentActivity() {
             val snackbarHostState = remember { SnackbarHostState() }
             var currentTab by rememberSaveable { mutableStateOf(initialTab) }
             val deepLinkTab by requestedTabState
-
-            val vpnPermissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                if (result.resultCode == Activity.RESULT_OK) {
-                    SafeDnsVpnService.start(context)
-                    viewModel.notifyDnsVpnEnabled()
-                } else {
-                    viewModel.notifyDnsVpnDenied()
-                }
-            }
 
             LaunchedEffect(deepLinkTab) {
                 deepLinkTab?.let {
@@ -375,7 +359,6 @@ class MainActivity : ComponentActivity() {
                         AdultFilterScreen(
                             uiState = uiState,
                             onBack = viewModel::closeAdultFilterScreen,
-                            onEnableDnsVpn = viewModel::openDnsVpnDisclosure,
                             onOpenWebFilterDisclosure = viewModel::openWebFilterDisclosure,
                             onOpenNetworkSettings = {
                                 runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
@@ -446,50 +429,6 @@ class MainActivity : ComponentActivity() {
                             isRuleGuardLocked = uiState.isRuleGuardLocked && !uiState.isInitialSetupFlow,
                             onToggleApp = viewModel::toggleBlockedApp,
                             onDismiss = viewModel::dismissBlockedAppsSheet
-                        )
-                    }
-
-                    if (uiState.showDnsVpnDisclosureDialog) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = viewModel::dismissDnsVpnDisclosure,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            title = {
-                                Text(
-                                    text = stringResource(R.string.adult_filter_dns_disclosure_title),
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.adult_filter_dns_disclosure_body),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            confirmButton = {
-                                androidx.compose.material3.Button(
-                                    onClick = {
-                                        viewModel.dismissDnsVpnDisclosure()
-                                        val prepareIntent = runCatching { VpnService.prepare(context) }.getOrNull()
-                                        if (prepareIntent != null) {
-                                            runCatching { vpnPermissionLauncher.launch(prepareIntent) }
-                                        } else {
-                                            SafeDnsVpnService.start(context)
-                                            viewModel.notifyDnsVpnEnabled()
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("confirm_dns_vpn_disclosure_button")
-                                ) {
-                                    Text(stringResource(R.string.action_continue))
-                                }
-                            },
-                            dismissButton = {
-                                androidx.compose.material3.TextButton(
-                                    onClick = viewModel::dismissDnsVpnDisclosure
-                                ) {
-                                    Text(stringResource(R.string.action_cancel))
-                                }
-                            }
                         )
                     }
 

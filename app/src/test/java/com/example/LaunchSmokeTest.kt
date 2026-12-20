@@ -51,11 +51,7 @@ class LaunchSmokeTest {
 
         composeRule.onNodeWithTag("adult_filter_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("switch_safe_web_filter").assertIsDisplayed()
-        composeRule.onNodeWithTag("enable_dns_vpn_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("confirm_dns_vpn_disclosure_button").assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.waitForIdle()
+        assert(composeRule.onAllNodesWithTag("enable_dns_vpn_button").fetchSemanticsNodes().isEmpty())
 
         composeRule.onNodeWithTag("enable_web_filter_button").performClick()
         composeRule.waitForIdle()

@@ -161,19 +161,21 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun addCustomBlockedSite(normalizedSite: String) {
-        if (normalizedSite.isBlank()) return
+    suspend fun addCustomBlockedSites(normalizedSites: Collection<String>) {
+        val clean = normalizedSites.filter { it.isNotBlank() }.toSet()
+        if (clean.isEmpty()) return
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.CUSTOM_BLOCKED_SITES] ?: emptySet()
-            prefs[Keys.CUSTOM_BLOCKED_SITES] = current + normalizedSite
+            prefs[Keys.CUSTOM_BLOCKED_SITES] = current + clean
         }
     }
 
-    suspend fun addCustomBlockedKeyword(normalizedKeyword: String) {
-        if (normalizedKeyword.isBlank()) return
+    suspend fun addCustomBlockedKeywords(normalizedKeywords: Collection<String>) {
+        val clean = normalizedKeywords.filter { it.isNotBlank() }.toSet()
+        if (clean.isEmpty()) return
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] ?: emptySet()
-            prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] = current + normalizedKeyword
+            prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] = current + clean
         }
     }
 

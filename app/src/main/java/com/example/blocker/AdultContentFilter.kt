@@ -1,14 +1,17 @@
 package com.example.blocker
 
 import java.net.URI
+import java.net.URLDecoder
 import java.util.Locale
 
 /**
  * Pure, deterministic, 100% on-device kid-safe web filter engine.
- * Blocks adult/explicit domains, adult TLDs, explicit search keywords, and user-added
- * custom sites/keywords using safe boundary matching to prevent false positives on study terms.
+ * Enforces adult domain, URL keyword, search query, and custom blocked site/keyword checks
+ * across full decoded URLs (host, path, query string) and browser address bars.
  */
 object AdultContentFilter {
+
+    const val PRIVATE_DNS_HOSTNAME = "family.adguard-dns.com"
 
     private val ADULT_TLDS = setOf(
         "xxx", "porn", "adult", "sex", "sexy", "cam", "cams", "tube", "xnxx"
@@ -45,27 +48,35 @@ object AdultContentFilter {
         "tubegalore.com", "tblop.com", "ixxx.com", "pornmd.com", "findtubes.com"
     )
 
-    // Built-in explicit keywords matched using strict word boundaries to avoid false positives
-    // on academic words (e.g., "analysis", "assessment", "class", "document", "essex").
-    private val BUILT_IN_ADULT_KEYWORDS = listOf(
-        "porn", "porno", "pornography", "pornhub", "xvideos", "xnxx", "xhamster",
-        "redtube", "youporn", "hentai", "nsfw", "xxx", "nude", "nudes", "nudity",
-        "naked", "boobs", "tits", "pussy", "cock", "dick", "blowjob", "handjob",
-        "footjob", "creampie", "bukkake", "gangbang", "threesome", "orgasm", "masturbate",
-        "masturbation", "fap", "fapping", "erotica", "erotic", "stripclub", "stripper",
-        "camgirl", "camboy", "webcam sex", "onlyfans", "fansly", "sex tape", "sextape",
-        "sex video", "sex chat", "sext", "sexting", "milf", "bdsm", "fetish", "dildo",
-        "vibrator", "incest", "bestiality", "deepfake porn", "rule34", "doujinshi",
-        "ecchi", "ahegao", "jav", "playboy", "brazzers", "chaturbate", "escort service",
-        "hot girls naked", "watch porn", "free porn", "adult video", "adult site"
+    // Unambiguous explicit tokens that are safe for direct substring matching anywhere inside
+    // URLs (hosts, paths, query strings, and compound words like "bestporn", "free_pornvideo", "nsfw_pics").
+    private val UNCONDITIONAL_URL_KEYWORDS = listOf(
+        "porn", "pornhub", "xvideos", "xnxx", "xhamster", "redtube", "youporn",
+        "spankbang", "brazzers", "chaturbate", "stripchat", "bongacams", "onlyfans",
+        "fansly", "hentai", "nsfw", "blowjob", "handjob", "footjob", "creampie",
+        "bukkake", "gangbang", "threesome", "orgasm", "masturbat", "erotica",
+        "stripclub", "camgirl", "camboy", "sextape", "sexting", "bdsm", "dildo",
+        "vibrator", "bestiality", "rule34", "doujinshi", "ahegao", "eporner",
+        "porntrex", "hqporner", "daftsex", "fapello", "pornpics", "imagefap",
+        "missav", "javhd", "javbus", "f95zone", "nutaku", "nhentai", "hanime",
+        "playboy", "penthouse", "deepfake porn", "webcam sex", "escort service"
     )
 
-    private val BUILT_IN_KEYWORD_REGEXES: List<Regex> = BUILT_IN_ADULT_KEYWORDS.map { kw ->
+    // Shorter or ambiguous explicit keywords matched strictly on word/URL-segment boundaries
+    // so benign study words ("assessment", "analysis", "class", "essex", "cockpit", "cocktail") never trigger.
+    private val BOUNDARY_ADULT_KEYWORDS = listOf(
+        "sex", "xxx", "nude", "nudes", "nudity", "naked", "boobs", "tits", "pussy",
+        "cock", "dick", "fap", "fapping", "erotic", "stripper", "sex tape", "sex video",
+        "sex chat", "sext", "milf", "fetish", "incest", "ecchi", "jav", "hot girls naked",
+        "adult video", "adult site", "adult videos", "adult sites"
+    )
+
+    private val BOUNDARY_KEYWORD_REGEXES: List<Regex> = BOUNDARY_ADULT_KEYWORDS.map { kw ->
         Regex("\\b${Regex.escape(kw)}\\b", RegexOption.IGNORE_CASE)
     }
 
     /**
-     * Normalizes user input or browser bar text into a clean lowercase host string.
+     * Normalizes a single user input or browser bar text into a clean lowercase host string.
      */
     fun normalizeSiteInput(raw: String): String {
         val trimmed = raw.trim().lowercase(Locale.ROOT)
@@ -87,8 +98,50 @@ object AdultContentFilter {
     }
 
     /**
-     * Evaluates text captured from a browser address bar or search input.
-     * Returns a safe BlockResult (never leaking explicit words) or null if allowed.
+     * Splits comma-separated (also semicolon/newline-separated) site inputs into unique valid domains.
+     */
+    fun parseSitesList(rawInput: String): List<String> {
+        return rawInput
+            .split(',', ';', '\n')
+            .map { normalizeSiteInput(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    /**
+     * Splits comma-separated (also semicolon/newline-separated) keyword inputs into unique normalized entries.
+     */
+    fun parseKeywordsList(rawInput: String): List<String> {
+        return rawInput
+            .split(',', ';', '\n')
+            .map { normalizeKeywordInput(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    /**
+     * Decodes percent-encoded URL characters safely without throwing on stray '%' symbols.
+     */
+    private fun decodeUrlText(raw: String): String {
+        val lower = raw.lowercase(Locale.ROOT)
+        return runCatching {
+            URLDecoder.decode(lower.replace("+", "%2B"), Charsets.UTF_8.name())
+        }.getOrElse {
+            lower
+                .replace("%20", " ")
+                .replace("%2b", "+")
+                .replace("%2d", "-")
+                .replace("%5f", "_")
+                .replace("%2f", "/")
+                .replace("%3f", "?")
+                .replace("%26", "&")
+                .replace("%3d", "=")
+        }
+    }
+
+    /**
+     * Evaluates text captured from a browser address bar, URL, page title, or search input.
+     * Returns a safe WebBlockMatch (never leaking explicit words) or null if allowed.
      */
     fun evaluateBrowserText(
         rawText: String,
@@ -98,10 +151,12 @@ object AdultContentFilter {
     ): WebBlockMatch? {
         val text = rawText.trim()
         if (text.isEmpty()) return null
+
         val lower = text.lowercase(Locale.ROOT)
+        val decoded = decodeUrlText(text)
 
         // 1. Check host/domain against custom blocked sites and built-in adult domains/TLDs.
-        val candidateHost = extractCandidateHost(lower)
+        val candidateHost = extractCandidateHost(lower) ?: extractCandidateHost(decoded)
         if (candidateHost != null) {
             if (customBlockedSites.any { site -> matchesDomain(candidateHost, site) }) {
                 return WebBlockMatch(reason = WebBlockReason.CUSTOM_SITE, safeLabel = candidateHost)
@@ -117,9 +172,19 @@ object AdultContentFilter {
             }
         }
 
-        // 2. Decode common URL query separators so "foo+bar" or "foo%20bar" matches word boundaries cleanly.
-        val searchable = lower
-            .replace("%20", " ")
+        // Also check full decoded text when a custom blocked domain appears embedded inside a URL/search query.
+        if (customBlockedSites.isNotEmpty()) {
+            for (rawSite in customBlockedSites) {
+                val site = normalizeSiteInput(rawSite)
+                if (site.isEmpty()) continue
+                if (matchesUrlDomainToken(decoded, site)) {
+                    return WebBlockMatch(reason = WebBlockReason.CUSTOM_SITE, safeLabel = site)
+                }
+            }
+        }
+
+        // 2. Build tokenized view splitting URL delimiters for clean boundary matching.
+        val searchable = decoded
             .replace('+', ' ')
             .replace('_', ' ')
             .replace('-', ' ')
@@ -127,20 +192,28 @@ object AdultContentFilter {
             .replace('?', ' ')
             .replace('&', ' ')
             .replace('=', ' ')
+            .replace('.', ' ')
+            .replace(':', ' ')
+            .replace('#', ' ')
+            .replace('%', ' ')
 
-        // 3. Check custom blocked keywords (strict word boundary matching).
+        // 3. Enforce custom blocked keywords directly inside full URLs, hosts, paths, queries, and text.
+        //    Case-insensitive substring matching guarantees "shorts" blocks "youtube.com/shorts/abc",
+        //    "reel" blocks "instagram.com/reels", and "example" blocks "myexample123.com".
         for (rawKw in customBlockedKeywords) {
             val kw = normalizeKeywordInput(rawKw)
             if (kw.isEmpty()) continue
-            val regex = Regex("\\b${Regex.escape(kw)}\\b", RegexOption.IGNORE_CASE)
-            if (regex.containsMatchIn(searchable) || regex.containsMatchIn(lower)) {
+            if (decoded.contains(kw) || searchable.contains(kw)) {
                 return WebBlockMatch(reason = WebBlockReason.CUSTOM_KEYWORD, safeLabel = kw)
             }
         }
 
-        // 4. Check built-in kid-safe adult keywords (strict word boundary matching).
+        // 4. Enforce built-in kid-safe adult keywords inside URLs and browser text.
         if (adultFilterEnabled) {
-            if (BUILT_IN_KEYWORD_REGEXES.any { it.containsMatchIn(searchable) }) {
+            if (UNCONDITIONAL_URL_KEYWORDS.any { kw -> decoded.contains(kw) || searchable.contains(kw) }) {
+                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult content")
+            }
+            if (BOUNDARY_KEYWORD_REGEXES.any { it.containsMatchIn(searchable) }) {
                 return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult content")
             }
         }
@@ -148,52 +221,10 @@ object AdultContentFilter {
         return null
     }
 
-    /**
-     * Fast domain-only check used by SafeDnsVpnService for UDP port-53 DNS queries.
-     */
-    fun evaluateDomain(
-        domain: String,
-        adultFilterEnabled: Boolean,
-        customBlockedSites: Set<String>,
-        customBlockedKeywords: Set<String>
-    ): WebBlockMatch? {
-        val cleanHost = domain.trim().lowercase(Locale.ROOT).trimEnd('.').removePrefix("www.")
-        if (cleanHost.isEmpty() || !cleanHost.contains('.')) return null
-
-        // Ignore localhost/internal/connectivity checks and DNS servers.
-        if (cleanHost.endsWith(".local") || cleanHost == "localhost") return null
-
-        if (customBlockedSites.any { site -> matchesDomain(cleanHost, site) }) {
-            return WebBlockMatch(reason = WebBlockReason.CUSTOM_SITE, safeLabel = cleanHost)
-        }
-
-        if (adultFilterEnabled) {
-            val tld = cleanHost.substringAfterLast('.', "")
-            if (tld in ADULT_TLDS) {
-                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
-            }
-            if (BUILT_IN_ADULT_DOMAINS.any { blocked -> matchesDomain(cleanHost, blocked) }) {
-                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
-            }
-        }
-
-        val tokens = cleanHost.replace('.', ' ').replace('-', ' ').replace('_', ' ')
-        for (rawKw in customBlockedKeywords) {
-            val kw = normalizeKeywordInput(rawKw)
-            if (kw.isEmpty()) continue
-            val regex = Regex("\\b${Regex.escape(kw)}\\b", RegexOption.IGNORE_CASE)
-            if (regex.containsMatchIn(tokens) || regex.containsMatchIn(cleanHost)) {
-                return WebBlockMatch(reason = WebBlockReason.CUSTOM_KEYWORD, safeLabel = kw)
-            }
-        }
-
-        if (adultFilterEnabled) {
-            if (BUILT_IN_KEYWORD_REGEXES.any { it.containsMatchIn(tokens) }) {
-                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
-            }
-        }
-
-        return null
+    private fun matchesUrlDomainToken(decodedUrl: String, blockedDomain: String): Boolean {
+        val escaped = Regex.escape(blockedDomain)
+        return Regex("(^|[\\s/\\.@:\\?&=])$escaped($|[\\s/\\?&#:])", RegexOption.IGNORE_CASE)
+            .containsMatchIn(decodedUrl)
     }
 
     private fun extractCandidateHost(lowerText: String): String? {

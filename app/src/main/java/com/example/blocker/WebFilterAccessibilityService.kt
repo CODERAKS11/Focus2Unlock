@@ -19,11 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Instant on-device browser URL, search query & keyword shield modeled on Digital Detox.
- * Pairs with SafeDnsVpnService:
- * - SafeDnsVpnService blocks adult domains & custom sites at the DNS layer across every app/WebView.
- * - WebFilterAccessibilityService catches explicit search queries, URL bar typing, incognito tabs,
- *   and page titles inside browsers and redirects straight back to Focus2Unlock.
+ * Instant on-device browser URL, search query & keyword shield.
+ * Inspects address bars (both focused/editing and non-editing TextViews), search boxes,
+ * event sources, and WebViews inside 30+ browsers, enforces full URL keyword matching
+ * for adult terms and user-added sites/keywords, and redirects straight back to Focus2Unlock.
  */
 class WebFilterAccessibilityService : AccessibilityService() {
 
@@ -56,12 +55,19 @@ class WebFilterAccessibilityService : AccessibilityService() {
 
             val textsToInspect = LinkedHashSet<String>()
 
-            // 1. Inspect the event's own text & content description (fastest catch for typing/titles).
+            // 1. Inspect the event's own text, content description, and direct source node
+            //    (catches URL bar typing, omnibox updates, and page loads immediately).
             event.text?.forEach { cs ->
                 cs?.toString()?.trim()?.takeIf { it.length >= 2 }?.let { textsToInspect.add(it) }
             }
             event.contentDescription?.toString()?.trim()?.takeIf { it.length >= 2 }?.let {
                 textsToInspect.add(it)
+            }
+            event.source?.let { src ->
+                src.text?.toString()?.trim()?.takeIf { it.length in 2..500 }?.let { textsToInspect.add(it) }
+                src.contentDescription?.toString()?.trim()?.takeIf { it.length in 2..500 }?.let {
+                    textsToInspect.add(it)
+                }
             }
 
             // 2. Inspect active browser root AND interactive browser windows for URL/search bars & WebViews.
@@ -79,20 +85,20 @@ class WebFilterAccessibilityService : AccessibilityService() {
                 for (viewId in idCandidates) {
                     val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
                     nodes?.forEach { node ->
-                        node.text?.toString()?.trim()?.takeIf { it.length >= 2 }?.let { textsToInspect.add(it) }
-                        node.contentDescription?.toString()?.trim()?.takeIf { it.length >= 2 }?.let {
+                        node.text?.toString()?.trim()?.takeIf { it.length in 2..500 }?.let { textsToInspect.add(it) }
+                        node.contentDescription?.toString()?.trim()?.takeIf { it.length in 2..500 }?.let {
                             textsToInspect.add(it)
                         }
                     }
                 }
-                // Always scan top editable bars & WebView titles (don't skip just because event.text had "Search").
-                if (textsToInspect.size < 14) {
+                // Always scan top editable bars, URL-like TextViews, and WebViews so custom or
+                // dynamically-named address bars never slip through.
+                if (textsToInspect.size < MAX_INSPECTED_STRINGS) {
                     collectBrowserNodes(root, depth = 0, out = textsToInspect)
                 }
             }
 
             for (candidate in textsToInspect) {
-                // Skip giant UI dumps that aren't URLs/titles/queries.
                 if (candidate.length > 500) continue
                 val match = AdultContentFilter.evaluateBrowserText(
                     rawText = candidate,
@@ -113,23 +119,40 @@ class WebFilterAccessibilityService : AccessibilityService() {
         depth: Int,
         out: MutableSet<String>
     ) {
-        if (node == null || depth > 7 || out.size >= 14) return
+        if (node == null || depth > 10 || out.size >= MAX_INSPECTED_STRINGS) return
         val cls = node.className?.toString().orEmpty()
+        val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+        val rawText = node.text?.toString()?.trim().orEmpty()
+        val rawDesc = node.contentDescription?.toString()?.trim().orEmpty()
+
+        val isUrlLikeId = viewId.contains("url") ||
+            viewId.contains("address") ||
+            viewId.contains("location") ||
+            viewId.contains("omnibox") ||
+            viewId.contains("search_box") ||
+            viewId.contains("search_bar") ||
+            viewId.contains("title")
+
         val isAddressOrWeb = node.isEditable ||
+            isUrlLikeId ||
             cls.contains("EditText") ||
             cls.contains("AutoComplete") ||
             cls.contains("WebView")
 
-        if (isAddressOrWeb) {
-            node.text?.toString()?.trim()?.takeIf { it.length in 2..300 }?.let { out.add(it) }
-            node.contentDescription?.toString()?.trim()?.takeIf { it.length in 2..300 }?.let { out.add(it) }
+        val looksLikeUrlOrDomain = rawText.contains("://") ||
+            rawText.startsWith("www.") ||
+            (rawText.contains('.') && !rawText.contains(' ') && rawText.length in 4..300)
+
+        if (isAddressOrWeb || looksLikeUrlOrDomain) {
+            if (rawText.length in 2..500) out.add(rawText)
+            if (rawDesc.length in 2..500) out.add(rawDesc)
         }
 
-        val count = node.childCount.coerceAtMost(24)
+        val count = node.childCount.coerceAtMost(32)
         for (i in 0 until count) {
             val child = node.getChild(i) ?: continue
             collectBrowserNodes(child, depth + 1, out)
-            if (out.size >= 14) return
+            if (out.size >= MAX_INSPECTED_STRINGS) return
         }
     }
 
@@ -172,6 +195,8 @@ class WebFilterAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val MAX_INSPECTED_STRINGS = 24
+
         private val _isConnected = MutableStateFlow(false)
         val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 

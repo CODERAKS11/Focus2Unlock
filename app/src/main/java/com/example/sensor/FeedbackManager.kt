@@ -48,7 +48,8 @@ class FeedbackManager(private val context: Context) {
         }
     }
 
-    fun hasDndAccess(): Boolean = notificationManager.isNotificationPolicyAccessGranted
+    fun hasDndAccess(): Boolean =
+        runCatching { notificationManager.isNotificationPolicyAccessGranted }.getOrDefault(false)
 
     fun createDndSettingsIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
 

@@ -17,11 +17,11 @@ class FocusDeviceAdminReceiver : DeviceAdminReceiver() {
         fun componentName(context: Context): ComponentName =
             ComponentName(context, FocusDeviceAdminReceiver::class.java)
 
-        fun isLockAdminActive(context: Context): Boolean {
+        fun isLockAdminActive(context: Context): Boolean = runCatching {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 ?: return false
-            return dpm.isAdminActive(componentName(context))
-        }
+            dpm.isAdminActive(componentName(context))
+        }.getOrDefault(false)
 
         fun createEnableIntent(context: Context): Intent =
             Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {

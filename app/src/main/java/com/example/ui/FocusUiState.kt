@@ -61,6 +61,7 @@ data class FocusUiState(
     val selectedDurationMinutes: Int = 25,
     val remainingSeconds: Int = 25 * 60,
     val totalSessionSeconds: Int = 25 * 60,
+    val overtimeSeconds: Int = 0,
     val phase: SessionPhase = SessionPhase.Idle,
     val triggeredByFlip: Boolean = false,
     val isZenOverlayVisible: Boolean = false,
@@ -80,25 +81,32 @@ data class FocusUiState(
     val hasDndAccess: Boolean = false,
     val hasLockAdminPermission: Boolean = false,
     val hasWebFilterAccess: Boolean = false,
+    val isDnsVpnRunning: Boolean = false,
+    val webBlockedTodayCount: Int = 0,
     val showGuideSheet: Boolean = false,
     val isInitialSetupFlow: Boolean = false,
     val showDisclosureSheet: Boolean = false,
+    val showAdultFilterScreen: Boolean = false,
+    val showDnsVpnDisclosureDialog: Boolean = false,
     val showWebFilterDisclosureDialog: Boolean = false,
     val showBlockedAppsSheet: Boolean = false,
     val showDurationSheet: Boolean = false,
     val showLiftedConfirmDialog: Boolean = false,
     val liftedCountdownSeconds: Int = 5,
     val liftedCountdownFraction: Float = 1f,
-    val showEndEarlyDialog: Boolean = false,
-    val showClearHistoryDialog: Boolean = false
+    val showEndEarlyDialog: Boolean = false
 ) {
     val isSessionActive: Boolean
         get() = phase is SessionPhase.Running ||
             phase is SessionPhase.GraceWarning ||
             phase is SessionPhase.Paused
 
+    val isInOvertime: Boolean
+        get() = isSessionActive && remainingSeconds <= 0 &&
+            (overtimeSeconds > 0 || settings.continueAfterTargetEnabled)
+
     val elapsedSeconds: Int
-        get() = (totalSessionSeconds - remainingSeconds).coerceAtLeast(0)
+        get() = (totalSessionSeconds - remainingSeconds).coerceAtLeast(0) + overtimeSeconds
 
     val dialProgress: Float
         get() = when (val p = phase) {
@@ -106,7 +114,7 @@ data class FocusUiState(
             is SessionPhase.HoldingToStart -> p.progress.coerceIn(0f, 1f)
             is SessionPhase.Completed -> 1f
             is SessionPhase.Idle -> 1f
-            else -> if (totalSessionSeconds > 0) {
+            else -> if (isInOvertime) 1f else if (totalSessionSeconds > 0) {
                 (remainingSeconds.toFloat() / totalSessionSeconds.toFloat()).coerceIn(0f, 1f)
             } else 0f
         }

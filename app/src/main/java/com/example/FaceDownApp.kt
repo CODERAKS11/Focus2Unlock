@@ -8,9 +8,6 @@ import com.example.data.UserPreferencesRepository
 import com.example.sensor.FeedbackManager
 import com.example.sensor.FlipSensorMonitor
 import com.example.widget.WidgetUpdater
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class FaceDownApp : Application() {
     lateinit var focusRepository: FocusRepository
@@ -39,13 +36,5 @@ class FaceDownApp : Application() {
             it.createNotificationChannel()
         }
         WidgetUpdater.scheduleMidnightRefresh(this)
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching {
-                val hasBlocked = focusRepository.getActiveBlockedAppsOnce().isNotEmpty()
-                if (hasBlocked && com.example.blocker.PermissionHelper.hasUsageStatsAccess(this@FaceDownApp)) {
-                    com.example.blocker.AppLockMonitorService.sync(this@FaceDownApp, shouldRun = true)
-                }
-            }
-        }
     }
 }

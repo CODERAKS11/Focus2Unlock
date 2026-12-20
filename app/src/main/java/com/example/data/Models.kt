@@ -80,6 +80,8 @@ data class UserSettings(
     val maxRewardPerDayMinutes: Int = 45,
     val strictRuleGuardEnabled: Boolean = true,
     val lockScreenOnFlipEnabled: Boolean = true,
+    // Keep counting silently past target duration until user ends the session manually.
+    val continueAfterTargetEnabled: Boolean = true,
     // Kid-safe adult website & custom site/keyword filter (ON and locked by default)
     val safeWebFilterEnabled: Boolean = true,
     val safeWebFilterLocked: Boolean = true,

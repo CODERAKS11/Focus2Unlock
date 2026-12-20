@@ -11,6 +11,7 @@ import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.FocusSessionAlarmReceiver
 import com.example.blocker.PermissionHelper
 import com.example.blocker.AdultContentFilter
+import com.example.blocker.SafeDnsVpnService
 import com.example.blocker.WebBlockReason
 import com.example.blocker.WebFilterAccessibilityService
 import com.example.data.ActiveSessionStore
@@ -56,7 +57,8 @@ class FocusViewModel(
             hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
             hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
             hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
-            hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
+            hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext),
+            isDnsVpnRunning = SafeDnsVpnService.isRunning.value
         )
     )
     val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
@@ -72,10 +74,10 @@ class FocusViewModel(
 
     private var sessionStartedAtMillis: Long = 0L
     private var sessionEndAtWallMillis: Long = 0L
-    private var lastDeletedSession: FocusSessionEntity? = null
     private var hasSyncedDefaultDuration = false
     private var hasCheckedInitialGuide = false
     private var suppressLiftUntilElapsed: Long = 0L
+    @Volatile private var isActivityForeground: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -148,6 +150,18 @@ class FocusViewModel(
             }
         }
 
+        viewModelScope.launch {
+            SafeDnsVpnService.isRunning.collect { running ->
+                _uiState.update { it.copy(isDnsVpnRunning = running) }
+            }
+        }
+
+        viewModelScope.launch {
+            preferencesRepository.webBlockedTodayCount.collect { count ->
+                _uiState.update { it.copy(webBlockedTodayCount = count) }
+            }
+        }
+
         viewModelScope.launch { reconcileActiveSession() }
         startCycleClock()
         loadInstalledAppsAsync(seedIfEmpty = true)
@@ -165,7 +179,8 @@ class FocusViewModel(
                     selectedTag = tag,
                     selectedDurationMinutes = (active.totalSeconds / 60).coerceAtLeast(1),
                     totalSessionSeconds = active.totalSeconds,
-                    remainingSeconds = active.remainingWhenPausedSeconds.coerceAtLeast(1),
+                    remainingSeconds = if (active.pausedOvertimeSeconds > 0) 0 else active.remainingWhenPausedSeconds.coerceAtLeast(0),
+                    overtimeSeconds = active.pausedOvertimeSeconds.coerceAtLeast(0),
                     triggeredByFlip = active.triggeredByFlip,
                     phase = SessionPhase.Paused,
                     isDisplayBlackedOut = false,
@@ -176,18 +191,38 @@ class FocusViewModel(
         }
 
         if (now >= active.endAtMillis) {
-            // Session finished while screen was off / phone was locked — finalize cleanly!
-            sessionStartedAtMillis = active.startedAtMillis
-            _uiState.update {
-                it.copy(
-                    selectedTag = tag,
-                    selectedDurationMinutes = (active.totalSeconds / 60).coerceAtLeast(1),
-                    totalSessionSeconds = active.totalSeconds,
-                    remainingSeconds = 0,
-                    triggeredByFlip = active.triggeredByFlip
-                )
+            val settings = preferencesRepository.getSettingsOnce()
+            if (settings.continueAfterTargetEnabled) {
+                val overtimeSec = ((now - active.endAtMillis) / 1000L).toInt().coerceAtLeast(0)
+                sessionStartedAtMillis = active.startedAtMillis
+                sessionEndAtWallMillis = active.endAtMillis
+                _uiState.update {
+                    it.copy(
+                        selectedTag = tag,
+                        selectedDurationMinutes = (active.totalSeconds / 60).coerceAtLeast(1),
+                        totalSessionSeconds = active.totalSeconds,
+                        remainingSeconds = 0,
+                        overtimeSeconds = overtimeSec,
+                        triggeredByFlip = active.triggeredByFlip,
+                        phase = SessionPhase.Running
+                    )
+                }
+                startTimerLoop()
+            } else {
+                // Session finished while screen was off / phone was locked — finalize cleanly!
+                sessionStartedAtMillis = active.startedAtMillis
+                _uiState.update {
+                    it.copy(
+                        selectedTag = tag,
+                        selectedDurationMinutes = (active.totalSeconds / 60).coerceAtLeast(1),
+                        totalSessionSeconds = active.totalSeconds,
+                        remainingSeconds = 0,
+                        overtimeSeconds = 0,
+                        triggeredByFlip = active.triggeredByFlip
+                    )
+                }
+                completeSession()
             }
-            completeSession()
         } else {
             val remainingSec = ((active.endAtMillis - now + 999L) / 1000L).toInt()
             sessionStartedAtMillis = active.startedAtMillis
@@ -198,6 +233,7 @@ class FocusViewModel(
                     selectedDurationMinutes = (active.totalSeconds / 60).coerceAtLeast(1),
                     totalSessionSeconds = active.totalSeconds,
                     remainingSeconds = remainingSec,
+                    overtimeSeconds = 0,
                     triggeredByFlip = active.triggeredByFlip,
                     phase = SessionPhase.Running
                 )
@@ -244,6 +280,7 @@ class FocusViewModel(
         val state = _uiState.value
         val hasBlocked = state.blockedApps.any { it.isBlocked }
         val shouldRun = (hasBlocked && state.hasUsageStatsAccess) || state.phase is SessionPhase.Running
+        if (shouldRun && !isActivityForeground && !AppLockMonitorService.isRunning()) return
         AppLockMonitorService.sync(appContext, shouldRun)
     }
 
@@ -266,12 +303,14 @@ class FocusViewModel(
     }
 
     fun startSensorListening() {
+        isActivityForeground = true
         sensorMonitor.start()
         refreshPermissions()
         viewModelScope.launch { reconcileActiveSession() }
     }
 
     fun stopSensorListening() {
+        isActivityForeground = false
         // Screen locked/paused -> clear temporary Keep Going suppression so next unlock re-prompts cleanly.
         suppressLiftUntilElapsed = 0L
         sensorMonitor.stop()
@@ -284,7 +323,8 @@ class FocusViewModel(
                 hasUsageStatsAccess = PermissionHelper.hasUsageStatsAccess(appContext),
                 hasOverlayPermission = PermissionHelper.hasOverlayPermission(appContext),
                 hasLockAdminPermission = FocusDeviceAdminReceiver.isLockAdminActive(appContext),
-                hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext)
+                hasWebFilterAccess = WebFilterAccessibilityService.isEnabled(appContext),
+                isDnsVpnRunning = SafeDnsVpnService.isRunning.value
             )
         }
         syncMonitorService()
@@ -418,7 +458,8 @@ class FocusViewModel(
         liftConfirmTimerJob?.cancel()
         FocusSessionAlarmReceiver.cancel(appContext)
         val remaining = _uiState.value.remainingSeconds
-        viewModelScope.launch { activeSessionStore.savePaused(remaining) }
+        val overtime = _uiState.value.overtimeSeconds
+        viewModelScope.launch { activeSessionStore.savePaused(remaining, overtime) }
         if (_uiState.value.settings.hapticsEnabled) feedbackManager.vibrateWarning()
         _uiState.update {
             it.copy(
@@ -464,7 +505,13 @@ class FocusViewModel(
         liftConfirmTimerJob = null
         val state = _uiState.value
         val now = System.currentTimeMillis()
-        val endAt = now + state.remainingSeconds * 1000L
+        val inOvertime = state.overtimeSeconds > 0 ||
+            (state.remainingSeconds <= 0 && state.settings.continueAfterTargetEnabled)
+        val endAt = if (inOvertime) {
+            now - state.overtimeSeconds * 1000L
+        } else {
+            now + state.remainingSeconds * 1000L
+        }
         val shouldLock = state.settings.lockScreenOnFlipEnabled
         // Short grace so the dialog doesn't flicker back open before dpm.lockNow() sleeps the display.
         suppressLiftUntilElapsed = SystemClock.elapsedRealtime() + 3_000L
@@ -489,7 +536,11 @@ class FocusViewModel(
                 cycleId = state.currentCycle?.id ?: 0L
             )
         }
-        FocusSessionAlarmReceiver.schedule(appContext, endAt)
+        if (!state.settings.continueAfterTargetEnabled && endAt > now) {
+            FocusSessionAlarmReceiver.schedule(appContext, endAt)
+        } else {
+            FocusSessionAlarmReceiver.cancel(appContext)
+        }
         startTimerLoop()
         syncMonitorService()
         if (shouldLock) {
@@ -511,6 +562,7 @@ class FocusViewModel(
                 selectedDurationMinutes = clamped,
                 totalSessionSeconds = clamped * 60,
                 remainingSeconds = clamped * 60,
+                overtimeSeconds = 0,
                 phase = SessionPhase.Idle
             )
         }
@@ -538,6 +590,7 @@ class FocusViewModel(
                 triggeredByFlip = byFlip,
                 totalSessionSeconds = totalSecs,
                 remainingSeconds = totalSecs,
+                overtimeSeconds = 0,
                 showLiftedConfirmDialog = false,
                 isZenOverlayVisible = byFlip && it.settings.zenDimEnabled,
                 isDisplayBlackedOut = byFlip && it.settings.lockScreenOnFlipEnabled
@@ -554,7 +607,11 @@ class FocusViewModel(
                 cycleId = state.currentCycle?.id ?: 0L
             )
         }
-        FocusSessionAlarmReceiver.schedule(appContext, endAt)
+        if (!state.settings.continueAfterTargetEnabled) {
+            FocusSessionAlarmReceiver.schedule(appContext, endAt)
+        } else {
+            FocusSessionAlarmReceiver.cancel(appContext)
+        }
         syncMonitorService()
 
         if (state.settings.autoDndEnabled && feedbackManager.hasDndAccess()) feedbackManager.enterFocusDnd()
@@ -573,9 +630,25 @@ class FocusViewModel(
         timerJob = viewModelScope.launch {
             while (true) {
                 val now = System.currentTimeMillis()
-                val remainingMs = (sessionEndAtWallMillis - now).coerceAtLeast(0L)
-                _uiState.update { it.copy(remainingSeconds = ((remainingMs + 999L) / 1000L).toInt()) }
-                if (remainingMs <= 0L) {
+                val diffMs = sessionEndAtWallMillis - now
+                if (diffMs > 0L) {
+                    _uiState.update {
+                        it.copy(
+                            remainingSeconds = ((diffMs + 999L) / 1000L).toInt(),
+                            overtimeSeconds = 0
+                        )
+                    }
+                } else if (_uiState.value.settings.continueAfterTargetEnabled) {
+                    // Silently overcount past target duration with no sound or interruption.
+                    val overSec = ((-diffMs) / 1000L).toInt().coerceAtLeast(0)
+                    _uiState.update {
+                        it.copy(
+                            remainingSeconds = 0,
+                            overtimeSeconds = overSec
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(remainingSeconds = 0, overtimeSeconds = 0) }
                     completeSession()
                     break
                 }
@@ -590,7 +663,8 @@ class FocusViewModel(
         timerJob = null
         FocusSessionAlarmReceiver.cancel(appContext)
         val remaining = _uiState.value.remainingSeconds
-        viewModelScope.launch { activeSessionStore.savePaused(remaining) }
+        val overtime = _uiState.value.overtimeSeconds
+        viewModelScope.launch { activeSessionStore.savePaused(remaining, overtime) }
         _uiState.update {
             it.copy(phase = SessionPhase.Paused, isZenOverlayVisible = false, isDisplayBlackedOut = false)
         }
@@ -617,38 +691,85 @@ class FocusViewModel(
         FocusSessionAlarmReceiver.cancel(appContext)
 
         val state = _uiState.value
+        val settings = state.settings
         val elapsed = state.elapsedSeconds
+        val endedAt = System.currentTimeMillis()
+        val reachedTarget = state.totalSessionSeconds > 0 && elapsed >= state.totalSessionSeconds
         feedbackManager.exitFocusDnd()
 
         viewModelScope.launch {
             activeSessionStore.clear()
-            if (elapsed >= 30 && state.phase !is SessionPhase.Completed && state.phase !is SessionPhase.Idle) {
-                val entity = FocusSessionEntity(
-                    tagName = state.selectedTag.name,
-                    targetDurationSeconds = state.totalSessionSeconds,
-                    actualDurationSeconds = elapsed,
-                    startedAtMillis = sessionStartedAtMillis.takeIf { it > 0 } ?: (System.currentTimeMillis() - elapsed * 1000L),
-                    endedAtMillis = System.currentTimeMillis(),
-                    statusName = FocusStatus.INTERRUPTED.name,
-                    triggeredByFlip = state.triggeredByFlip,
-                    cycleId = state.currentCycle?.id ?: 0L
-                )
-                focusRepository.insert(entity)
-                refreshWidgets()
+            if (state.phase !is SessionPhase.Completed && state.phase !is SessionPhase.Idle) {
+                if (reachedTarget) {
+                    val cycle = focusRepository.ensureCurrentCycle(settings, endedAt) { consumed ->
+                        preferencesRepository.addRewardUsedTodaySeconds(consumed, endedAt)
+                    }
+                    val usedToday = preferencesRepository.getRewardUsedTodaySeconds(endedAt)
+                    val updatedCycle = CycleAndRewardEngine.applyCompletedFocus(
+                        cycle = cycle,
+                        completedFocusSeconds = elapsed,
+                        settings = settings,
+                        rewardUsedTodaySeconds = usedToday
+                    )
+                    focusRepository.updateCycle(updatedCycle)
+
+                    val entity = FocusSessionEntity(
+                        tagName = state.selectedTag.name,
+                        targetDurationSeconds = state.totalSessionSeconds,
+                        actualDurationSeconds = elapsed,
+                        startedAtMillis = sessionStartedAtMillis.takeIf { it > 0 } ?: (endedAt - elapsed * 1000L),
+                        endedAtMillis = endedAt,
+                        statusName = FocusStatus.COMPLETED.name,
+                        triggeredByFlip = state.triggeredByFlip,
+                        cycleId = cycle.id
+                    )
+                    focusRepository.insert(entity)
+                    refreshWidgets()
+                } else if (elapsed >= 30) {
+                    val entity = FocusSessionEntity(
+                        tagName = state.selectedTag.name,
+                        targetDurationSeconds = state.totalSessionSeconds,
+                        actualDurationSeconds = elapsed,
+                        startedAtMillis = sessionStartedAtMillis.takeIf { it > 0 } ?: (endedAt - elapsed * 1000L),
+                        endedAtMillis = endedAt,
+                        statusName = FocusStatus.INTERRUPTED.name,
+                        triggeredByFlip = state.triggeredByFlip,
+                        cycleId = state.currentCycle?.id ?: 0L
+                    )
+                    focusRepository.insert(entity)
+                    refreshWidgets()
+                }
             }
         }
 
         _uiState.update {
-            it.copy(
-                phase = SessionPhase.Idle,
-                remainingSeconds = it.selectedDurationMinutes * 60,
-                totalSessionSeconds = it.selectedDurationMinutes * 60,
-                triggeredByFlip = false,
-                isZenOverlayVisible = false,
-                isDisplayBlackedOut = false,
-                showLiftedConfirmDialog = false,
-                showEndEarlyDialog = false
-            )
+            if (reachedTarget) {
+                it.copy(
+                    phase = SessionPhase.Completed(
+                        completedMinutes = (elapsed / 60).coerceAtLeast(1),
+                        tag = it.selectedTag
+                    ),
+                    remainingSeconds = 0,
+                    overtimeSeconds = 0,
+                    triggeredByFlip = false,
+                    isZenOverlayVisible = false,
+                    isDisplayBlackedOut = false,
+                    showLiftedConfirmDialog = false,
+                    showEndEarlyDialog = false
+                )
+            } else {
+                it.copy(
+                    phase = SessionPhase.Idle,
+                    remainingSeconds = it.selectedDurationMinutes * 60,
+                    totalSessionSeconds = it.selectedDurationMinutes * 60,
+                    overtimeSeconds = 0,
+                    triggeredByFlip = false,
+                    isZenOverlayVisible = false,
+                    isDisplayBlackedOut = false,
+                    showLiftedConfirmDialog = false,
+                    showEndEarlyDialog = false
+                )
+            }
         }
         syncMonitorService()
     }
@@ -715,6 +836,7 @@ class FocusViewModel(
                     tag = it.selectedTag
                 ),
                 remainingSeconds = 0,
+                overtimeSeconds = 0,
                 isZenOverlayVisible = false,
                 isDisplayBlackedOut = false,
                 showLiftedConfirmDialog = false,
@@ -763,6 +885,7 @@ class FocusViewModel(
                 phase = SessionPhase.Idle,
                 remainingSeconds = it.selectedDurationMinutes * 60,
                 totalSessionSeconds = it.selectedDurationMinutes * 60,
+                overtimeSeconds = 0,
                 triggeredByFlip = false,
                 isZenOverlayVisible = false,
                 isDisplayBlackedOut = false
@@ -800,6 +923,25 @@ class FocusViewModel(
     fun dismissDisclosureSheet() {
         _uiState.update { it.copy(showDisclosureSheet = false) }
         viewModelScope.launch { preferencesRepository.markDisclosureSeen() }
+    }
+
+    fun openAdultFilterScreen() { _uiState.update { it.copy(showAdultFilterScreen = true) } }
+    fun closeAdultFilterScreen() { _uiState.update { it.copy(showAdultFilterScreen = false) } }
+
+    fun openDnsVpnDisclosure() { _uiState.update { it.copy(showDnsVpnDisclosureDialog = true) } }
+    fun dismissDnsVpnDisclosure() { _uiState.update { it.copy(showDnsVpnDisclosureDialog = false) } }
+
+    fun notifyDnsVpnEnabled() {
+        _uiState.update { it.copy(isDnsVpnRunning = true) }
+        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_vpn_enabled))
+    }
+
+    fun notifyDnsVpnDenied() {
+        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_vpn_denied))
+    }
+
+    fun notifyDnsCopied() {
+        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_dns_copied))
     }
 
     fun openWebFilterDisclosure() { _uiState.update { it.copy(showWebFilterDisclosureDialog = true) } }
@@ -853,37 +995,6 @@ class FocusViewModel(
 
     fun openDurationSheet() { if (!_uiState.value.isSessionActive) _uiState.update { it.copy(showDurationSheet = true) } }
     fun dismissDurationSheet() { _uiState.update { it.copy(showDurationSheet = false) } }
-
-    fun deleteSession(session: FocusSessionEntity) {
-        lastDeletedSession = session
-        viewModelScope.launch {
-            focusRepository.deleteById(session.id)
-            refreshWidgets()
-            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_session_deleted, canUndoDelete = true))
-        }
-    }
-
-    fun undoDeleteSession() {
-        val toRestore = lastDeletedSession ?: return
-        lastDeletedSession = null
-        viewModelScope.launch {
-            focusRepository.insert(toRestore.copy(id = 0))
-            refreshWidgets()
-        }
-    }
-
-    fun requestClearHistory() { _uiState.update { it.copy(showClearHistoryDialog = true) } }
-    fun dismissClearHistoryDialog() { _uiState.update { it.copy(showClearHistoryDialog = false) } }
-    fun confirmClearHistory() {
-        _uiState.update { it.copy(showClearHistoryDialog = false) }
-        viewModelScope.launch {
-            focusRepository.clearAll()
-            preferencesRepository.resetRewardUsedToday()
-            focusRepository.ensureCurrentCycle(_uiState.value.settings)
-            refreshWidgets()
-            _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_history_cleared))
-        }
-    }
 
     // Rule setters with strict rule guard while reward bank is locked (skipped during initial setup).
     fun setMaxCumulativeReward(minutes: Int) {
@@ -965,6 +1076,16 @@ class FocusViewModel(
     fun notifyNotificationsDenied() = viewModelScope.launch {
         preferencesRepository.setNotifications(false)
         _events.emit(FocusEvent.ShowSnackbar(R.string.snackbar_notifications_denied))
+    }
+    fun setContinueAfterTarget(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.setContinueAfterTarget(enabled)
+        if (_uiState.value.phase is SessionPhase.Running) {
+            if (enabled) {
+                FocusSessionAlarmReceiver.cancel(appContext)
+            } else if (sessionEndAtWallMillis > System.currentTimeMillis()) {
+                FocusSessionAlarmReceiver.schedule(appContext, sessionEndAtWallMillis)
+            }
+        }
     }
     fun setDefaultDuration(minutes: Int) = viewModelScope.launch {
         preferencesRepository.setDefaultDurationMinutes(minutes)

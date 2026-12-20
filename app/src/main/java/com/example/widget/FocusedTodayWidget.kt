@@ -58,21 +58,11 @@ private fun FocusedTodayWidgetContent(
     val bg = ColorProvider(if (isDark) Color(0xFF16181D) else Color(0xFFFFFFFF))
     val primaryText = ColorProvider(if (isDark) Color(0xFFF2EFEA) else Color(0xFF1A1815))
     val mutedText = ColorProvider(if (isDark) Color(0xFFA0A3AC) else Color(0xFF5D574F))
-    val amber = ColorProvider(if (isDark) Color(0xFFF5A623) else Color(0xFFC47B00))
-    val sage = ColorProvider(if (isDark) Color(0xFF6BB39B) else Color(0xFF2D7A63))
-    val track = ColorProvider(if (isDark) Color(0xFF282C35) else Color(0xFFE4DDD2))
-    val pillBg = ColorProvider(
-        when (snapshot.cycleState) {
-            CycleState.REWARD_READY, CycleState.REWARD_ACTIVE ->
-                if (isDark) Color(0xFF162D26) else Color(0xFFD4EFE5)
-            else ->
-                if (isDark) Color(0xFF3A2810) else Color(0xFFFFE7BE)
-        }
+    val chipBg = ColorProvider(
+        if (isDark) Color(0xFF3A2810) else Color(0xFFFFE7BE)
     )
-    val pillTextColor = when (snapshot.cycleState) {
-        CycleState.REWARD_READY, CycleState.REWARD_ACTIVE -> sage
-        else -> amber
-    }
+    val amber = ColorProvider(if (isDark) Color(0xFFF5A623) else Color(0xFFC47B00))
+    val track = ColorProvider(if (isDark) Color(0xFF282C35) else Color(0xFFE4DDD2))
 
     val timeLabel = if (snapshot.focusedTodayMinutes >= 60) {
         context.getString(
@@ -84,18 +74,6 @@ private fun FocusedTodayWidgetContent(
         context.getString(R.string.label_minutes_short, snapshot.focusedTodayMinutes)
     }
 
-    val sessionsLabel = when (snapshot.sessionsTodayCount) {
-        0 -> context.getString(R.string.widget_today_sessions_zero)
-        1 -> context.getString(R.string.widget_today_sessions_one)
-        else -> context.getString(R.string.widget_today_sessions_many, snapshot.sessionsTodayCount)
-    }
-
-    val cycleBadgeLabel = when (snapshot.cycleState) {
-        CycleState.REWARD_READY -> context.getString(R.string.widget_state_reward_ready, snapshot.rewardEarnedMinutes)
-        CycleState.REWARD_ACTIVE -> context.getString(R.string.widget_state_reward_active)
-        else -> context.getString(R.string.widget_state_locked)
-    }
-
     val target = snapshot.targetFocusMinutes.coerceAtLeast(1)
     val progress = (snapshot.focusedTodayMinutes.toFloat() / target.toFloat()).coerceIn(0f, 1f)
 
@@ -103,51 +81,60 @@ private fun FocusedTodayWidgetContent(
     val openJournalAction = actionStartActivity<MainActivity>(
         actionParametersOf(openTabKey to MainActivity.TAB_JOURNAL)
     )
-    val openFocusAction = actionStartActivity<MainActivity>(
-        actionParametersOf(openTabKey to MainActivity.TAB_FOCUS)
-    )
 
     Column(
         verticalAlignment = Alignment.CenterVertically,
         modifier = GlanceModifier
             .fillMaxSize()
             .background(bg)
-            .cornerRadius(24.dp)
+            .cornerRadius(20.dp)
             .clickable(openJournalAction)
-            .padding(16.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = GlanceModifier.fillMaxWidth()
         ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_timer),
-                contentDescription = context.getString(R.string.stat_focused_today),
-                modifier = GlanceModifier.size(18.dp)
-            )
-            Spacer(modifier = GlanceModifier.width(6.dp))
-            Text(
-                text = context.getString(R.string.widget_today_title),
-                style = TextStyle(
-                    color = mutedText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = GlanceModifier
+                    .size(32.dp)
+                    .background(chipBg)
+                    .cornerRadius(10.dp)
+            ) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_timer),
+                    contentDescription = context.getString(R.string.stat_focused_today),
+                    modifier = GlanceModifier.size(18.dp)
                 )
-            )
+            }
+            Spacer(modifier = GlanceModifier.width(10.dp))
+            Column(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = GlanceModifier.defaultWeight()
+            ) {
+                Text(
+                    text = timeLabel,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = primaryText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+                Text(
+                    text = context.getString(R.string.widget_today_short_label),
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = mutedText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
+            }
         }
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
-
-        Text(
-            text = timeLabel,
-            style = TextStyle(
-                color = primaryText,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold
-            )
-        )
-
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(6.dp))
 
         LinearProgressIndicator(
             progress = progress,
@@ -155,39 +142,9 @@ private fun FocusedTodayWidgetContent(
             backgroundColor = track,
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .cornerRadius(6.dp)
+                .height(4.dp)
+                .cornerRadius(4.dp)
         )
-
-        Spacer(modifier = GlanceModifier.height(8.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = GlanceModifier.fillMaxWidth()
-        ) {
-            Text(
-                text = sessionsLabel,
-                style = TextStyle(color = mutedText, fontSize = 11.sp),
-                modifier = GlanceModifier.defaultWeight()
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = GlanceModifier
-                    .background(pillBg)
-                    .cornerRadius(12.dp)
-                    .clickable(openFocusAction)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = cycleBadgeLabel,
-                    style = TextStyle(
-                        color = pillTextColor,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-            }
-        }
     }
 }
 

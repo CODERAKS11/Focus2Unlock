@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,7 +60,6 @@ import java.util.Locale
 fun JournalScreen(
     sessions: List<FocusSessionEntity>,
     stats: JournalStats,
-    onDeleteSession: (FocusSessionEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -122,10 +119,7 @@ fun JournalScreen(
                 }
 
                 items(items = sessions, key = { it.id }) { session ->
-                    SessionHistoryCard(
-                        session = session,
-                        onDelete = { onDeleteSession(session) }
-                    )
+                    SessionHistoryCard(session = session)
                 }
             }
 
@@ -330,8 +324,7 @@ private fun TagBreakdownCard(summaries: List<TagSummary>) {
 
 @Composable
 private fun SessionHistoryCard(
-    session: FocusSessionEntity,
-    onDelete: () -> Unit
+    session: FocusSessionEntity
 ) {
     val isCompleted = session.status == FocusStatus.COMPLETED
     val statusColor = if (isCompleted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
@@ -348,7 +341,7 @@ private fun SessionHistoryCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -432,20 +425,8 @@ private fun SessionHistoryCard(
                     fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier.padding(start = 10.dp)
             )
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.testTag("delete_session_${session.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = stringResource(R.string.cd_delete_session),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
     }
 }

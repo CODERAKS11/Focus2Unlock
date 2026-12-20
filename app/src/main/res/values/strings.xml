@@ -24,6 +24,7 @@
     <string name="focus_subtitle_manual">Tap start or flip phone face down</string>
     <string name="focus_subtitle_holding">Hold face down to lock in…</string>
     <string name="focus_subtitle_running">Stay present. Distractions muted.</string>
+    <string name="focus_subtitle_overtime">Target met — silently counting extra focus until you stop.</string>
     <string name="focus_subtitle_grace">Return phone face down to keep streak</string>
     <string name="focus_subtitle_paused">Session paused</string>
     <string name="focus_subtitle_completed">Session complete. Well done.</string>
@@ -33,6 +34,7 @@
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
     <string name="action_finish">End Early</string>
+    <string name="action_end_and_save">End &amp; Save</string>
     <string name="action_done">Done</string>
     <string name="action_new_session">Focus Again</string>
     <string name="action_custom">Custom</string>
@@ -153,6 +155,8 @@
     <string name="settings_auto_dnd_needed">Grant policy access to mute notifications</string>
     <string name="settings_notifications">Completion alert</string>
     <string name="settings_notifications_desc">Show a quiet notification when a timer finishes</string>
+    <string name="settings_overtime_mode">Keep counting after target</string>
+    <string name="settings_overtime_mode_desc">Silently overcount with no completion sound until you end the session</string>
 
     <string name="settings_section_appearance">Defaults &amp; Appearance</string>
     <string name="settings_default_duration">Default session length</string>
@@ -174,8 +178,12 @@
     <string name="notification_interrupted_title">Session paused</string>
     <string name="notification_interrupted_body">Phone lifted during %1$s. Return face down to continue.</string>
     <string name="label_zen_focus_active">Focus Active</string>
+    <string name="label_overtime_caption">Overtime · Target met</string>
     <string name="dialog_end_early_title">End focus session?</string>
     <string name="dialog_end_early_desc">You have focused for %1$d min so far. Ending now saves it as an interrupted session.</string>
+    <string name="dialog_end_overtime_title">Finish focus session?</string>
+    <string name="dialog_end_overtime_desc">You reached your target and focused for %1$d min total. Ending now saves it as completed.</string>
+    <string name="dialog_lifted_overtime">+%1$s past target duration</string>
     <string name="action_keep_focusing">Keep Going</string>
     <string name="label_session_saved_note">Saved to Journal</string>
     <string name="label_today">Today</string>
@@ -245,7 +253,8 @@
     <string name="widget_streak_title">Focus Streak</string>
     <string name="widget_streak_desc">Shows your active study streak and daily protection</string>
     <string name="widget_today_title">Focused Today</string>
-    <string name="widget_today_desc">Tracks today’s total focus time and lock status</string>
+    <string name="widget_today_desc">Compact widget showing today’s focused time</string>
+    <string name="widget_today_short_label">Today</string>
     <string name="widget_streak_protected">Protected today</string>
     <string name="widget_streak_at_risk">Keep it alive</string>
     <string name="widget_streak_start">Start today</string>
@@ -272,6 +281,8 @@
     <string name="monitor_warning_body">Wrap up — restricted apps lock automatically at 00:00</string>
     <string name="monitor_focus_running_title">Focusing · %1$s left</string>
     <string name="monitor_focus_running_body">Restricted apps blocked · Display off safe</string>
+    <string name="monitor_focus_overtime_title">Overtime · +%1$s</string>
+    <string name="monitor_focus_overtime_body">Target met · Restricted apps stay blocked</string>
 
     <!-- 5s Flip-Wait & Lift Confirmation -->
     <string name="waiting_flip_title">Flip face down · %1$ds</string>
@@ -323,4 +334,40 @@
     <string name="snackbar_web_blocked_keyword">Blocked keyword — back to Focus2Unlock</string>
     <string name="onboarding_perm_web_title">Safe Web Filter</string>
     <string name="onboarding_perm_web_desc">Blocks adult &amp; custom sites in browsers</string>
+
+    <!-- Local Family DNS VPN & Dedicated Adult Site Prevention Screen -->
+    <string name="dns_vpn_service_label">Focus2Unlock Safe DNS</string>
+    <string name="dns_vpn_session_name">Focus2Unlock Safe DNS</string>
+    <string name="dns_vpn_channel_name">Safe DNS Protection</string>
+    <string name="dns_vpn_channel_desc">Keeps on-device Family DNS adult-site blocking active</string>
+    <string name="dns_vpn_notif_title">Safe DNS active</string>
+    <string name="dns_vpn_notif_body">Blocking adult websites &amp; custom blocklist on-device</string>
+    <string name="adult_filter_screen_title">Adult Site Prevention</string>
+    <string name="adult_filter_screen_subtitle">Dual-layer DNS + browser shield</string>
+    <string name="settings_adult_entry_title">Adult Site Prevention</string>
+    <string name="settings_adult_entry_section">Protection</string>
+    <string name="settings_adult_entry_open">Open</string>
+    <string name="settings_adult_status_both">2/2 layers active · Protected</string>
+    <string name="settings_adult_status_one">1/2 layers active · Tap to finish</string>
+    <string name="settings_adult_status_none">Setup needed · Tap to activate</string>
+    <string name="adult_filter_blocked_today">%1$d blocked today</string>
+    <string name="adult_filter_layers_title">Protection layers</string>
+    <string name="adult_filter_dns_title">Family DNS Firewall (VPN)</string>
+    <string name="adult_filter_dns_desc_active">Active — blocks adult domains via 1.1.1.3 &amp; custom list across all apps</string>
+    <string name="adult_filter_dns_desc_needed">Blocks millions of adult domains in every browser, incognito &amp; WebView</string>
+    <string name="adult_filter_dns_disclosure_title">Enable Safe DNS Firewall</string>
+    <string name="adult_filter_dns_disclosure_body">Focus2Unlock creates a local, on-device split-tunnel VPN that routes ONLY DNS lookups (not your web pages or downloads) through Cloudflare for Families (1.1.1.3) with AdGuard Family fallback, plus your blocked websites and keywords. Your browsing traffic stays fast and private on your phone.</string>
+    <string name="adult_filter_browser_title">Browser &amp; Keyword Shield</string>
+    <string name="adult_filter_browser_desc_active">Active — intercepts explicit searches &amp; URLs and redirects to Focus2Unlock</string>
+    <string name="adult_filter_browser_desc_needed">Detects explicit search queries &amp; keywords in Chrome, Brave, Firefox &amp; more</string>
+    <string name="adult_filter_private_dns_title">System Private DNS (Extra Lock)</string>
+    <string name="adult_filter_private_dns_desc">For an always-on OS-level block without a VPN icon, set Android Private DNS to:</string>
+    <string name="adult_filter_copy_dns">Copy</string>
+    <string name="adult_filter_network_settings">Network</string>
+    <string name="snackbar_dns_copied">Private DNS hostname copied</string>
+    <string name="snackbar_dns_vpn_enabled">Safe DNS Firewall enabled</string>
+    <string name="snackbar_dns_vpn_denied">VPN permission denied — DNS filter inactive</string>
+    <string name="adult_filter_lists_title">Custom blocklists (locked add-only)</string>
+    <string name="adult_filter_privacy_note">100% on-device enforcement. No browsing history, URLs, or search queries are ever stored or uploaded.</string>
+    <string name="cd_back_to_settings">Back to Settings</string>
 </resources>

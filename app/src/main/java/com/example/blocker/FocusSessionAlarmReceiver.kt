@@ -31,6 +31,9 @@ class FocusSessionAlarmReceiver : BroadcastReceiver() {
                     val now = System.currentTimeMillis()
                     if (now + 1500L >= active.endAtMillis) {
                         val settings = app.preferencesRepository.getSettingsOnce()
+                        if (settings.continueAfterTargetEnabled) {
+                            return@launch
+                        }
                         val cycle = app.focusRepository.ensureCurrentCycle(settings, now) { consumed ->
                             app.preferencesRepository.addRewardUsedTodaySeconds(consumed, now)
                         }

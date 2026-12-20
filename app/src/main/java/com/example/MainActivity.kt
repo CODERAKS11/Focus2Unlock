@@ -1,11 +1,16 @@
 package com.example
 
+import android.app.Activity
 import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -52,6 +57,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blocker.FocusDeviceAdminReceiver
 import com.example.blocker.PermissionHelper
+import com.example.blocker.SafeDnsVpnService
 import com.example.blocker.WebFilterAccessibilityService
 import com.example.ui.AppDestination
 import com.example.ui.FocusEvent
@@ -59,6 +65,7 @@ import com.example.ui.FocusViewModel
 import com.example.ui.components.BlockedAppsSheet
 import com.example.ui.components.DisclosureSheet
 import com.example.ui.components.DurationPickerSheet
+import com.example.ui.screens.AdultFilterScreen
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.JournalScreen
 import com.example.ui.screens.OnboardingFlow
@@ -119,6 +126,17 @@ class MainActivity : ComponentActivity() {
             var currentTab by rememberSaveable { mutableStateOf(initialTab) }
             val deepLinkTab by requestedTabState
 
+            val vpnPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    SafeDnsVpnService.start(context)
+                    viewModel.notifyDnsVpnEnabled()
+                } else {
+                    viewModel.notifyDnsVpnDenied()
+                }
+            }
+
             LaunchedEffect(deepLinkTab) {
                 deepLinkTab?.let {
                     currentTab = it
@@ -169,14 +187,10 @@ class MainActivity : ComponentActivity() {
                 viewModel.events.collect { event ->
                     when (event) {
                         is FocusEvent.ShowSnackbar -> {
-                            val result = snackbarHostState.showSnackbar(
+                            snackbarHostState.showSnackbar(
                                 message = context.getString(event.messageRes),
-                                actionLabel = if (event.canUndoDelete) context.getString(R.string.action_undo) else null,
                                 duration = SnackbarDuration.Short
                             )
-                            if (event.canUndoDelete && result == SnackbarResult.ActionPerformed) {
-                                viewModel.undoDeleteSession()
-                            }
                         }
                     }
                 }
@@ -185,7 +199,7 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = uiState.isZenOverlayVisible) {
                 viewModel.exitZenOverlay()
             }
-            BackHandler(enabled = !uiState.isZenOverlayVisible && currentTab != AppDestination.FOCUS) {
+            BackHandler(enabled = !uiState.isZenOverlayVisible && !uiState.showAdultFilterScreen && currentTab != AppDestination.FOCUS) {
                 currentTab = AppDestination.FOCUS
             }
 
@@ -304,8 +318,7 @@ class MainActivity : ComponentActivity() {
 
                                         AppDestination.JOURNAL -> JournalScreen(
                                             sessions = uiState.sessions,
-                                            stats = uiState.stats,
-                                            onDeleteSession = viewModel::deleteSession
+                                            stats = uiState.stats
                                         )
 
                                         AppDestination.SETTINGS -> SettingsScreen(
@@ -318,9 +331,7 @@ class MainActivity : ComponentActivity() {
                                             onSetStrictRuleGuard = viewModel::setStrictRuleGuard,
                                             onOpenBlockedApps = viewModel::openBlockedAppsSheet,
                                             onOpenDisclosure = viewModel::openDisclosureSheet,
-                                            onOpenWebFilterDisclosure = viewModel::openWebFilterDisclosure,
-                                            onAddBlockedSite = viewModel::addCustomBlockedSite,
-                                            onAddBlockedKeyword = viewModel::addCustomBlockedKeyword,
+                                            onOpenAdultFilterScreen = viewModel::openAdultFilterScreen,
                                             onPinStreakWidget = {
                                                 viewModel.notifyWidgetPinResult(WidgetUpdater.requestPinStreakWidget(context))
                                             },
@@ -345,16 +356,34 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onSetNotifications = viewModel::setNotifications,
                                             onNotificationsDenied = viewModel::notifyNotificationsDenied,
+                                            onSetContinueAfterTarget = viewModel::setContinueAfterTarget,
                                             onSetDefaultDuration = viewModel::setDefaultDuration,
-                                            onSetThemeMode = viewModel::setThemeMode,
-                                            onRequestClearHistory = viewModel::requestClearHistory,
-                                            onConfirmClearHistory = viewModel::confirmClearHistory,
-                                            onDismissClearHistory = viewModel::dismissClearHistoryDialog
+                                            onSetThemeMode = viewModel::setThemeMode
                                         )
                                     }
                                 }
                             }
                         }
+                    }
+
+                    AnimatedVisibility(
+                        visible = uiState.showAdultFilterScreen,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        AdultFilterScreen(
+                            uiState = uiState,
+                            onBack = viewModel::closeAdultFilterScreen,
+                            onEnableDnsVpn = viewModel::openDnsVpnDisclosure,
+                            onOpenWebFilterDisclosure = viewModel::openWebFilterDisclosure,
+                            onOpenNetworkSettings = {
+                                runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                            },
+                            onDnsCopied = viewModel::notifyDnsCopied,
+                            onAddBlockedSite = viewModel::addCustomBlockedSite,
+                            onAddBlockedKeyword = viewModel::addCustomBlockedKeyword
+                        )
                     }
 
                     AnimatedVisibility(
@@ -417,6 +446,50 @@ class MainActivity : ComponentActivity() {
                             isRuleGuardLocked = uiState.isRuleGuardLocked && !uiState.isInitialSetupFlow,
                             onToggleApp = viewModel::toggleBlockedApp,
                             onDismiss = viewModel::dismissBlockedAppsSheet
+                        )
+                    }
+
+                    if (uiState.showDnsVpnDisclosureDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = viewModel::dismissDnsVpnDisclosure,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.adult_filter_dns_disclosure_title),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.adult_filter_dns_disclosure_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        viewModel.dismissDnsVpnDisclosure()
+                                        val prepareIntent = runCatching { VpnService.prepare(context) }.getOrNull()
+                                        if (prepareIntent != null) {
+                                            runCatching { vpnPermissionLauncher.launch(prepareIntent) }
+                                        } else {
+                                            SafeDnsVpnService.start(context)
+                                            viewModel.notifyDnsVpnEnabled()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("confirm_dns_vpn_disclosure_button")
+                                ) {
+                                    Text(stringResource(R.string.action_continue))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(
+                                    onClick = viewModel::dismissDnsVpnDisclosure
+                                ) {
+                                    Text(stringResource(R.string.action_cancel))
+                                }
+                            }
                         )
                     }
 

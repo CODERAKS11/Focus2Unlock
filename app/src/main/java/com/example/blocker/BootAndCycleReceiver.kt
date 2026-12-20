@@ -20,10 +20,8 @@ class BootAndCycleReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as FaceDownApp
                 val settings = app.preferencesRepository.getSettingsOnce()
                 app.focusRepository.ensureCurrentCycle(settings)
-                val hasBlocked = app.focusRepository.getActiveBlockedAppsOnce().isNotEmpty()
-                if (hasBlocked && PermissionHelper.hasUsageStatsAccess(context)) {
-                    AppLockMonitorService.sync(context, shouldRun = true)
-                }
+                // Do not call startForegroundService() from background broadcasts on Android 12+;
+                // AppLockMonitorService starts cleanly once the user opens Focus2Unlock.
                 WidgetUpdater.scheduleMidnightRefresh(context)
                 WidgetUpdater.refreshAll(context)
             }

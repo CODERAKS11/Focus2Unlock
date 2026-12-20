@@ -148,6 +148,54 @@ object AdultContentFilter {
         return null
     }
 
+    /**
+     * Fast domain-only check used by SafeDnsVpnService for UDP port-53 DNS queries.
+     */
+    fun evaluateDomain(
+        domain: String,
+        adultFilterEnabled: Boolean,
+        customBlockedSites: Set<String>,
+        customBlockedKeywords: Set<String>
+    ): WebBlockMatch? {
+        val cleanHost = domain.trim().lowercase(Locale.ROOT).trimEnd('.').removePrefix("www.")
+        if (cleanHost.isEmpty() || !cleanHost.contains('.')) return null
+
+        // Ignore localhost/internal/connectivity checks and DNS servers.
+        if (cleanHost.endsWith(".local") || cleanHost == "localhost") return null
+
+        if (customBlockedSites.any { site -> matchesDomain(cleanHost, site) }) {
+            return WebBlockMatch(reason = WebBlockReason.CUSTOM_SITE, safeLabel = cleanHost)
+        }
+
+        if (adultFilterEnabled) {
+            val tld = cleanHost.substringAfterLast('.', "")
+            if (tld in ADULT_TLDS) {
+                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
+            }
+            if (BUILT_IN_ADULT_DOMAINS.any { blocked -> matchesDomain(cleanHost, blocked) }) {
+                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
+            }
+        }
+
+        val tokens = cleanHost.replace('.', ' ').replace('-', ' ').replace('_', ' ')
+        for (rawKw in customBlockedKeywords) {
+            val kw = normalizeKeywordInput(rawKw)
+            if (kw.isEmpty()) continue
+            val regex = Regex("\\b${Regex.escape(kw)}\\b", RegexOption.IGNORE_CASE)
+            if (regex.containsMatchIn(tokens) || regex.containsMatchIn(cleanHost)) {
+                return WebBlockMatch(reason = WebBlockReason.CUSTOM_KEYWORD, safeLabel = kw)
+            }
+        }
+
+        if (adultFilterEnabled) {
+            if (BUILT_IN_KEYWORD_REGEXES.any { it.containsMatchIn(tokens) }) {
+                return WebBlockMatch(reason = WebBlockReason.ADULT_CONTENT, safeLabel = "Restricted adult website")
+            }
+        }
+
+        return null
+    }
+
     private fun extractCandidateHost(lowerText: String): String? {
         val candidate = lowerText.trim()
         if (candidate.isEmpty()) return null

@@ -39,12 +39,15 @@ class UserPreferencesRepository(private val context: Context) {
         val MAX_REWARD_DAY_MIN = intPreferencesKey("max_reward_day_minutes")
         val STRICT_RULE_GUARD = booleanPreferencesKey("strict_rule_guard")
         val LOCK_SCREEN_ON_FLIP = booleanPreferencesKey("lock_screen_on_flip")
+        val CONTINUE_AFTER_TARGET = booleanPreferencesKey("continue_after_target")
         val REWARD_USED_TODAY_DAY = androidx.datastore.preferences.core.longPreferencesKey("reward_used_today_day")
         val REWARD_USED_TODAY_SEC = intPreferencesKey("reward_used_today_seconds")
         val SAFE_WEB_FILTER_ENABLED = booleanPreferencesKey("safe_web_filter_enabled")
         val SAFE_WEB_FILTER_LOCKED = booleanPreferencesKey("safe_web_filter_locked")
         val CUSTOM_BLOCKED_SITES = stringSetPreferencesKey("custom_blocked_sites")
         val CUSTOM_BLOCKED_KEYWORDS = stringSetPreferencesKey("custom_blocked_keywords")
+        val WEB_BLOCKED_TODAY_DAY = androidx.datastore.preferences.core.longPreferencesKey("web_blocked_today_day")
+        val WEB_BLOCKED_TODAY_COUNT = intPreferencesKey("web_blocked_today_count")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data
@@ -76,6 +79,7 @@ class UserPreferencesRepository(private val context: Context) {
                 maxRewardPerDayMinutes = (prefs[Keys.MAX_REWARD_DAY_MIN] ?: 45).coerceIn(10, 180),
                 strictRuleGuardEnabled = prefs[Keys.STRICT_RULE_GUARD] ?: true,
                 lockScreenOnFlipEnabled = prefs[Keys.LOCK_SCREEN_ON_FLIP] ?: true,
+                continueAfterTargetEnabled = prefs[Keys.CONTINUE_AFTER_TARGET] ?: true,
                 safeWebFilterEnabled = prefs[Keys.SAFE_WEB_FILTER_ENABLED] ?: true,
                 safeWebFilterLocked = prefs[Keys.SAFE_WEB_FILTER_LOCKED] ?: true,
                 customBlockedSites = prefs[Keys.CUSTOM_BLOCKED_SITES] ?: emptySet(),
@@ -126,6 +130,10 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.LOCK_SCREEN_ON_FLIP] = enabled }
     }
 
+    suspend fun setContinueAfterTarget(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CONTINUE_AFTER_TARGET] = enabled }
+    }
+
     suspend fun getRewardUsedTodaySeconds(nowMillis: Long = System.currentTimeMillis()): Int {
         val today = CycleAndRewardEngine.dayStartMillis(nowMillis)
         val prefs = context.dataStore.data.first()
@@ -166,6 +174,28 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] ?: emptySet()
             prefs[Keys.CUSTOM_BLOCKED_KEYWORDS] = current + normalizedKeyword
+        }
+    }
+
+    val webBlockedTodayCount: Flow<Int> = context.dataStore.data
+        .catch { e ->
+            if (e is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw e
+        }
+        .map { prefs ->
+            val today = CycleAndRewardEngine.dayStartMillis(System.currentTimeMillis())
+            if (prefs[Keys.WEB_BLOCKED_TODAY_DAY] == today) {
+                (prefs[Keys.WEB_BLOCKED_TODAY_COUNT] ?: 0).coerceAtLeast(0)
+            } else 0
+        }
+
+    suspend fun incrementWebBlockedToday(nowMillis: Long = System.currentTimeMillis()) {
+        val today = CycleAndRewardEngine.dayStartMillis(nowMillis)
+        context.dataStore.edit { prefs ->
+            val current = if (prefs[Keys.WEB_BLOCKED_TODAY_DAY] == today) {
+                (prefs[Keys.WEB_BLOCKED_TODAY_COUNT] ?: 0).coerceAtLeast(0)
+            } else 0
+            prefs[Keys.WEB_BLOCKED_TODAY_DAY] = today
+            prefs[Keys.WEB_BLOCKED_TODAY_COUNT] = current + 1
         }
     }
 }

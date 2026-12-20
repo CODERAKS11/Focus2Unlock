@@ -11,7 +11,7 @@ import android.provider.Settings
 
 object PermissionHelper {
 
-    fun hasUsageStatsAccess(context: Context): Boolean {
+    fun hasUsageStatsAccess(context: Context): Boolean = runCatching {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             appOps.unsafeCheckOpNoThrow(
@@ -27,15 +27,16 @@ object PermissionHelper {
                 context.packageName
             )
         }
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
+        mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
 
-    fun hasOverlayPermission(context: Context): Boolean = Settings.canDrawOverlays(context)
+    fun hasOverlayPermission(context: Context): Boolean =
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
-    fun hasDndAccess(context: Context): Boolean {
+    fun hasDndAccess(context: Context): Boolean = runCatching {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        return nm?.isNotificationPolicyAccessGranted == true
-    }
+        nm?.isNotificationPolicyAccessGranted == true
+    }.getOrDefault(false)
 
     fun createUsageAccessIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
 

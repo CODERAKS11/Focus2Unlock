@@ -142,6 +142,8 @@ fun FocusScreen(
                 remainingSeconds = uiState.remainingSeconds,
                 phase = uiState.phase,
                 tagLabel = selectedTagLabel,
+                overtimeSeconds = uiState.overtimeSeconds,
+                isOvertime = uiState.isInOvertime,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
@@ -150,6 +152,7 @@ fun FocusScreen(
             val subtitleRes = when {
                 uiState.phase is SessionPhase.WaitingForFlip -> R.string.waiting_flip_subtitle
                 uiState.phase is SessionPhase.HoldingToStart -> R.string.focus_subtitle_holding
+                uiState.isInOvertime && uiState.phase is SessionPhase.Running -> R.string.focus_subtitle_overtime
                 uiState.phase is SessionPhase.Running -> R.string.focus_subtitle_running
                 uiState.phase is SessionPhase.GraceWarning -> R.string.focus_subtitle_grace
                 uiState.phase is SessionPhase.Paused -> R.string.focus_subtitle_paused
@@ -187,6 +190,7 @@ fun FocusScreen(
                     )
                     1 -> ActiveSessionControls(
                         phase = uiState.phase,
+                        isOvertime = uiState.isInOvertime,
                         onPause = onPause,
                         onResume = onResume,
                         onEnterZen = onEnterZenOverlay,
@@ -207,7 +211,17 @@ fun FocusScreen(
     }
 
     if (uiState.showLiftedConfirmDialog) {
-        val leftFormatted = com.example.ui.components.formatCountdown(uiState.remainingSeconds)
+        val statusText = if (uiState.isInOvertime) {
+            stringResource(
+                R.string.dialog_lifted_overtime,
+                com.example.ui.components.formatCountdown(uiState.overtimeSeconds)
+            )
+        } else {
+            stringResource(
+                R.string.dialog_lifted_remaining,
+                com.example.ui.components.formatCountdown(uiState.remainingSeconds)
+            )
+        }
         AlertDialog(
             onDismissRequest = onKeepFocusingFromLift,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -220,12 +234,12 @@ fun FocusScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.dialog_lifted_remaining, leftFormatted),
+                        text = statusText,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (uiState.isInOvertime) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = stringResource(R.string.dialog_lifted_question),
@@ -279,18 +293,22 @@ fun FocusScreen(
 
     if (uiState.showEndEarlyDialog) {
         val elapsedMins = (uiState.elapsedSeconds / 60).coerceAtLeast(if (uiState.elapsedSeconds > 0) 1 else 0)
+        val inOvertime = uiState.isInOvertime
         AlertDialog(
             onDismissRequest = onDismissEndEarly,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
-                    text = stringResource(R.string.dialog_end_early_title),
+                    text = stringResource(if (inOvertime) R.string.dialog_end_overtime_title else R.string.dialog_end_early_title),
                     style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
                 Text(
-                    text = stringResource(R.string.dialog_end_early_desc, elapsedMins),
+                    text = stringResource(
+                        if (inOvertime) R.string.dialog_end_overtime_desc else R.string.dialog_end_early_desc,
+                        elapsedMins
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -301,8 +319,8 @@ fun FocusScreen(
                     modifier = Modifier.testTag("confirm_end_early_button")
                 ) {
                     Text(
-                        text = stringResource(R.string.action_finish),
-                        color = MaterialTheme.colorScheme.error
+                        text = stringResource(if (inOvertime) R.string.action_end_and_save else R.string.action_finish),
+                        color = if (inOvertime) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                     )
                 }
             },
@@ -640,6 +658,7 @@ private fun IdleSetupControls(
 @Composable
 private fun ActiveSessionControls(
     phase: SessionPhase,
+    isOvertime: Boolean,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onEnterZen: () -> Unit,
@@ -734,8 +753,8 @@ private fun ActiveSessionControls(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = stringResource(R.string.action_finish),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(if (isOvertime) R.string.action_end_and_save else R.string.action_finish),
+                color = if (isOvertime) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge
             )
         }
@@ -842,7 +861,9 @@ fun ZenFocusOverlay(
                     remainingSeconds = uiState.remainingSeconds,
                     phase = uiState.phase,
                     tagLabel = stringResource(uiState.selectedTag.labelRes),
-                    isZenMode = true
+                    isZenMode = true,
+                    overtimeSeconds = uiState.overtimeSeconds,
+                    isOvertime = uiState.isInOvertime
                 )
                 Spacer(Modifier.height(36.dp))
                 Surface(
@@ -857,6 +878,14 @@ fun ZenFocusOverlay(
                     )
                 }
             }
+        } else {
+            Text(
+                text = stringResource(R.string.label_zen_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.28f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(24.dp)
+            )
         }
     }
 }

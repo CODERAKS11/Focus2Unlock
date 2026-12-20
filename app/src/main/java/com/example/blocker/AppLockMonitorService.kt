@@ -39,6 +39,7 @@ import com.example.data.CycleAndRewardEngine
 import com.example.data.SocialAppCatalog
 import com.example.data.UserSettings
 import com.example.widget.WidgetUpdater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,27 +84,31 @@ class AppLockMonitorService : Service() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         ensureChannel()
+        // Promote immediately on creation so rapid stop/recreate signals can never trip the 5s FGS timeout.
+        promoteToForeground()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        // Always satisfy startForeground() contract BEFORE checking ACTION_STOP or pendingStop.
+        val inForeground = promoteToForeground()
+
+        if (intent?.action == ACTION_STOP || pendingStop) {
+            pendingStop = false
             removeOverlayShield()
+            if (inForeground) {
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            }
+            isServiceRunning = false
+            isStartingForeground = false
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val initialNotification = buildNotification(
-            title = getString(R.string.monitor_locked_title),
-            text = getString(R.string.monitor_locked_body)
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                initialNotification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initialNotification)
+        if (!inForeground) {
+            isServiceRunning = false
+            isStartingForeground = false
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         if (monitorJob?.isActive != true) {
@@ -111,6 +116,34 @@ class AppLockMonitorService : Service() {
             monitorJob = serviceScope.launch { runMonitorLoop() }
         }
         return START_STICKY
+    }
+
+    private fun promoteToForeground(): Boolean {
+        if (isServiceRunning) return true
+        val initialNotification = buildNotification(
+            title = getString(R.string.monitor_locked_title),
+            text = getString(R.string.monitor_locked_body)
+        )
+        val ok = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    initialNotification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, initialNotification)
+            }
+            true
+        }.getOrElse { err ->
+            android.util.Log.e("AppLockMonitorService", "startForeground failed", err)
+            false
+        }
+        if (ok) {
+            isServiceRunning = true
+            isStartingForeground = false
+        }
+        return ok
     }
 
     private suspend fun runMonitorLoop() {
@@ -121,6 +154,7 @@ class AppLockMonitorService : Service() {
 
         var tickCount = 0
         while (true) {
+            try {
             val nowWall = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
             val deltaMs = (nowElapsed - lastTickElapsedMs).coerceIn(0L, 2_000L)
@@ -140,11 +174,15 @@ class AppLockMonitorService : Service() {
             val blockedApps = repo.getActiveBlockedAppsOnce()
             val blockedPackages = blockedApps.map { it.packageName }.toSet()
             val activeFocus = app.activeSessionStore.getOnce()
-            val isFocusingNow = activeFocus.isActive && !activeFocus.isPaused && activeFocus.endAtMillis > nowWall
+            val isFocusingNow = activeFocus.isActive && !activeFocus.isPaused &&
+                (activeFocus.endAtMillis > nowWall || settings.continueAfterTargetEnabled)
 
             // Stop quietly only if no blocked apps AND no active focus session running in background.
             if (blockedPackages.isEmpty() && !activeFocus.isActive) {
                 removeOverlayShield()
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                isServiceRunning = false
+                isStartingForeground = false
                 stopSelf()
                 return
             }
@@ -172,13 +210,23 @@ class AppLockMonitorService : Service() {
             if (isFocusingNow) {
                 // During focus: NEVER spend rewards; strictly block any restricted app immediately.
                 rewardUsageAccumMs = 0L
-                val leftSec = ((activeFocus.endAtMillis - nowWall) / 1000L).coerceAtLeast(0L)
                 if (tickCount % 3 == 0) {
+                    val isOvertimeNow = nowWall >= activeFocus.endAtMillis
+                    val notifTitle = if (isOvertimeNow) {
+                        val overSec = ((nowWall - activeFocus.endAtMillis) / 1000L).coerceAtLeast(0L)
+                        getString(R.string.monitor_focus_overtime_title, formatMmSs(overSec))
+                    } else {
+                        val leftSec = ((activeFocus.endAtMillis - nowWall) / 1000L).coerceAtLeast(0L)
+                        getString(R.string.monitor_focus_running_title, formatMmSs(leftSec))
+                    }
+                    val notifBody = getString(
+                        if (isOvertimeNow) R.string.monitor_focus_overtime_body else R.string.monitor_focus_running_body
+                    )
                     nm.notify(
                         NOTIFICATION_ID,
                         buildNotification(
-                            title = getString(R.string.monitor_focus_running_title, formatMmSs(leftSec)),
-                            text = getString(R.string.monitor_focus_running_body)
+                            title = notifTitle,
+                            text = notifBody
                         )
                     )
                 }
@@ -286,6 +334,11 @@ class AppLockMonitorService : Service() {
             }
 
             tickCount++
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep monitoring safely even if a system service query throws transiently.
+            }
             delay(300L)
         }
     }
@@ -603,6 +656,9 @@ class AppLockMonitorService : Service() {
         removeOverlayShield()
         monitorJob?.cancel()
         serviceScope.cancel()
+        isServiceRunning = false
+        isStartingForeground = false
+        pendingStop = false
         super.onDestroy()
     }
 
@@ -612,12 +668,34 @@ class AppLockMonitorService : Service() {
         private const val WARNING_NOTIFICATION_ID = 2002
         private const val ACTION_STOP = "com.example.blocker.ACTION_STOP"
 
+        @Volatile private var isServiceRunning: Boolean = false
+        @Volatile private var isStartingForeground: Boolean = false
+        @Volatile private var pendingStop: Boolean = false
+
+        fun isRunning(): Boolean = isServiceRunning
+
         fun sync(context: Context, shouldRun: Boolean) {
             val intent = Intent(context, AppLockMonitorService::class.java)
             if (shouldRun) {
-                runCatching { ContextCompat.startForegroundService(context, intent) }
+                pendingStop = false
+                if (isServiceRunning || isStartingForeground) return
+                isStartingForeground = true
+                val started = runCatching {
+                    ContextCompat.startForegroundService(context, intent)
+                    true
+                }.getOrDefault(false)
+                if (!started) {
+                    isStartingForeground = false
+                }
             } else {
-                context.stopService(intent)
+                if (isStartingForeground && !isServiceRunning) {
+                    // Defer stop until onStartCommand completes startForeground() to avoid FGS timeout crash.
+                    pendingStop = true
+                    return
+                }
+                if (isServiceRunning) {
+                    runCatching { context.stopService(intent) }
+                }
             }
         }
     }

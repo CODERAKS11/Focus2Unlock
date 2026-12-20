@@ -26,11 +26,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Language
@@ -100,9 +100,7 @@ fun SettingsScreen(
     onSetStrictRuleGuard: (Boolean) -> Unit,
     onOpenBlockedApps: () -> Unit,
     onOpenDisclosure: () -> Unit,
-    onOpenWebFilterDisclosure: () -> Unit,
-    onAddBlockedSite: (String) -> Unit,
-    onAddBlockedKeyword: (String) -> Unit,
+    onOpenAdultFilterScreen: () -> Unit,
     onPinStreakWidget: () -> Unit,
     onPinTodayWidget: () -> Unit,
     onSetFlipToStart: (Boolean) -> Unit,
@@ -118,11 +116,9 @@ fun SettingsScreen(
     onOpenDndSettings: () -> Unit,
     onSetNotifications: (Boolean) -> Unit,
     onNotificationsDenied: () -> Unit,
+    onSetContinueAfterTarget: (Boolean) -> Unit,
     onSetDefaultDuration: (Int) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
-    onRequestClearHistory: () -> Unit,
-    onConfirmClearHistory: () -> Unit,
-    onDismissClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -282,69 +278,22 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "web_filter_section") {
-                var siteInput by remember { mutableStateOf("") }
-                var keywordInput by remember { mutableStateOf("") }
-                val sitesList = settings.customBlockedSites.sorted()
-                val keywordsList = settings.customBlockedKeywords.sorted()
-
-                SettingsGroupCard(title = stringResource(R.string.settings_section_web_filter)) {
-                    // Enabled by default and locked (editing disabled)
-                    ToggleSettingRow(
-                        icon = Icons.Rounded.Policy,
-                        title = stringResource(R.string.settings_web_filter_title),
-                        subtitle = stringResource(R.string.settings_web_filter_desc),
-                        checked = settings.safeWebFilterEnabled,
-                        enabled = !settings.safeWebFilterLocked,
-                        onCheckedChange = {},
-                        testTag = "switch_safe_web_filter"
-                    )
-                    GroupDivider()
+            item(key = "adult_filter_entry") {
+                val activeLayers = (if (uiState.isDnsVpnRunning) 1 else 0) +
+                    (if (uiState.hasWebFilterAccess) 1 else 0)
+                val statusText = when (activeLayers) {
+                    2 -> stringResource(R.string.settings_adult_status_both)
+                    1 -> stringResource(R.string.settings_adult_status_one)
+                    else -> stringResource(R.string.settings_adult_status_none)
+                }
+                SettingsGroupCard(title = stringResource(R.string.settings_adult_entry_section)) {
                     ActionSettingRow(
-                        icon = Icons.Rounded.Language,
-                        title = stringResource(R.string.settings_web_filter_service_title),
-                        subtitle = if (uiState.hasWebFilterAccess) {
-                            stringResource(R.string.settings_web_filter_service_active)
-                        } else {
-                            stringResource(R.string.settings_web_filter_service_needed)
-                        },
-                        actionLabel = if (uiState.hasWebFilterAccess) {
-                            stringResource(R.string.onboarding_perm_active)
-                        } else {
-                            stringResource(R.string.action_enable_admin)
-                        },
-                        onAction = onOpenWebFilterDisclosure,
-                        testTag = "enable_web_filter_button"
-                    )
-                    GroupDivider()
-                    AddOnlyRuleInputBlock(
-                        title = stringResource(R.string.settings_blocked_sites_title),
-                        note = stringResource(R.string.settings_blocked_sites_note),
-                        placeholder = stringResource(R.string.settings_blocked_sites_hint),
-                        value = siteInput,
-                        onValueChange = { siteInput = it },
-                        onAdd = {
-                            onAddBlockedSite(siteInput)
-                            siteInput = ""
-                        },
-                        items = sitesList,
-                        inputTestTag = "add_blocked_site_input",
-                        buttonTestTag = "add_blocked_site_button"
-                    )
-                    GroupDivider()
-                    AddOnlyRuleInputBlock(
-                        title = stringResource(R.string.settings_blocked_keywords_title),
-                        note = stringResource(R.string.settings_blocked_keywords_note),
-                        placeholder = stringResource(R.string.settings_blocked_keywords_hint),
-                        value = keywordInput,
-                        onValueChange = { keywordInput = it },
-                        onAdd = {
-                            onAddBlockedKeyword(keywordInput)
-                            keywordInput = ""
-                        },
-                        items = keywordsList,
-                        inputTestTag = "add_blocked_keyword_input",
-                        buttonTestTag = "add_blocked_keyword_button"
+                        icon = Icons.Rounded.Policy,
+                        title = stringResource(R.string.settings_adult_entry_title),
+                        subtitle = statusText,
+                        actionLabel = stringResource(R.string.settings_adult_entry_open),
+                        onAction = onOpenAdultFilterScreen,
+                        testTag = "open_adult_filter_button"
                     )
                 }
             }
@@ -504,6 +453,15 @@ fun SettingsScreen(
                         },
                         testTag = "switch_notifications"
                     )
+                    GroupDivider()
+                    ToggleSettingRow(
+                        icon = Icons.Rounded.AllInclusive,
+                        title = stringResource(R.string.settings_overtime_mode),
+                        subtitle = stringResource(R.string.settings_overtime_mode_desc),
+                        checked = settings.continueAfterTargetEnabled,
+                        onCheckedChange = onSetContinueAfterTarget,
+                        testTag = "switch_overtime_mode"
+                    )
                 }
             }
 
@@ -580,55 +538,10 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "data_section") {
-                SettingsGroupCard(title = stringResource(R.string.settings_section_data)) {
-                    ActionSettingRow(
-                        icon = Icons.Outlined.DeleteSweep,
-                        title = stringResource(R.string.settings_clear_history),
-                        subtitle = stringResource(R.string.settings_clear_history_desc),
-                        actionLabel = stringResource(R.string.action_clear),
-                        onAction = onRequestClearHistory,
-                        destructive = true,
-                        testTag = "clear_history_button"
-                    )
-                }
-            }
-
             item(key = "bottom_spacer") {
                 Spacer(Modifier.height(12.dp))
             }
         }
-    }
-
-    if (uiState.showClearHistoryDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissClearHistory,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text(stringResource(R.string.dialog_clear_title), style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Text(
-                    text = stringResource(R.string.dialog_clear_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = onConfirmClearHistory,
-                    modifier = Modifier.testTag("confirm_clear_history_button")
-                ) {
-                    Text(stringResource(R.string.action_clear), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = onDismissClearHistory,
-                    modifier = Modifier.testTag("cancel_clear_history_button")
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
     }
 }
 
@@ -863,105 +776,6 @@ private fun LiveTiltMonitorRow(reading: SensorReading) {
                     size = Size(28.dp.toPx(), 6.dp.toPx()),
                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddOnlyRuleInputBlock(
-    title: String,
-    note: String,
-    placeholder: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    onAdd: () -> Unit,
-    items: List<String>,
-    inputTestTag: String,
-    buttonTestTag: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = note,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(inputTestTag)
-            )
-            Button(
-                onClick = onAdd,
-                enabled = value.isNotBlank(),
-                shape = CircleShape,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag(buttonTestTag)
-            ) {
-                Text(
-                    text = stringResource(R.string.action_add),
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-        if (items.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items.forEach { entry ->
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = entry,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                    }
-                }
             }
         }
     }

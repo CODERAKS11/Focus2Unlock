@@ -56,7 +56,9 @@ fun FocusDial(
     phase: SessionPhase,
     tagLabel: String,
     modifier: Modifier = Modifier,
-    isZenMode: Boolean = false
+    isZenMode: Boolean = false,
+    overtimeSeconds: Int = 0,
+    isOvertime: Boolean = false
 ) {
     val dialCd = stringResource(R.string.cd_focus_dial)
     val animatedProgress by animateFloatAsState(
@@ -92,11 +94,12 @@ fun FocusDial(
     val tickInactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
     val innerSurfaceColor = if (isZenMode) Color(0xFF0A0B0E) else MaterialTheme.colorScheme.surfaceContainerLow
 
-    val activeAccent = when (phase) {
-        is SessionPhase.Completed -> completedColor
-        is SessionPhase.GraceWarning -> warningColor
-        is SessionPhase.WaitingForFlip -> primaryColor
-        is SessionPhase.Paused -> MaterialTheme.colorScheme.onSurfaceVariant
+    val activeAccent = when {
+        isOvertime -> completedColor
+        phase is SessionPhase.Completed -> completedColor
+        phase is SessionPhase.GraceWarning -> warningColor
+        phase is SessionPhase.WaitingForFlip -> primaryColor
+        phase is SessionPhase.Paused -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> primaryColor
     }
 
@@ -341,26 +344,28 @@ fun FocusDial(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = formatCountdown(remainingSeconds),
+                        text = if (isOvertime) "+${formatCountdown(overtimeSeconds)}" else formatCountdown(remainingSeconds),
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 50.sp,
+                            fontSize = if (isOvertime) 46.sp else 50.sp,
                             lineHeight = 54.sp,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (isZenMode) Color(0xFFEAE5DC) else MaterialTheme.colorScheme.onBackground
+                        color = if (isOvertime) completedColor else if (isZenMode) Color(0xFFEAE5DC) else MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(Modifier.height(6.dp))
-                    val caption = when (phase) {
-                        is SessionPhase.Running -> stringResource(R.string.label_zen_focus_active)
-                        is SessionPhase.Paused -> stringResource(R.string.focus_subtitle_paused)
+                    val caption = when {
+                        isOvertime && phase is SessionPhase.Running -> stringResource(R.string.label_overtime_caption)
+                        phase is SessionPhase.Running -> stringResource(R.string.label_zen_focus_active)
+                        phase is SessionPhase.Paused -> stringResource(R.string.focus_subtitle_paused)
                         else -> stringResource(R.string.sensor_status_ready)
                     }
                     Text(
                         text = caption,
                         style = MaterialTheme.typography.labelMedium,
-                        color = when (phase) {
-                            is SessionPhase.Running -> primaryColor.copy(alpha = if (isZenMode) 0.7f else 0.95f)
+                        color = when {
+                            isOvertime -> completedColor.copy(alpha = if (isZenMode) 0.78f else 0.95f)
+                            phase is SessionPhase.Running -> primaryColor.copy(alpha = if (isZenMode) 0.7f else 0.95f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )

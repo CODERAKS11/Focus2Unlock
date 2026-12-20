@@ -162,10 +162,8 @@ class AppLockMonitorService : Service() {
 
             val settings = prefs.getSettingsOnce()
             val previousCycle = repo.getLatestCycleOnce()
-            var cycle = repo.ensureCurrentCycle(settings, nowWall) { consumed ->
-                prefs.addRewardUsedTodaySeconds(consumed, nowWall)
-            }
-            val usedTodaySec = prefs.getRewardUsedTodaySeconds(nowWall)
+            var cycle = repo.ensureCurrentCycle(settings, nowWall)
+            val usedTodaySec = repo.getRewardUsedTodaySeconds(nowWall)
 
             if (previousCycle?.stateName != cycle.stateName || previousCycle?.id != cycle.id) {
                 WidgetUpdater.refreshAll(this)
@@ -250,10 +248,8 @@ class AppLockMonitorService : Service() {
                     if (rewardUsageAccumMs >= 1_000L) {
                         val wholeSec = (rewardUsageAccumMs / 1_000L).toInt()
                         rewardUsageAccumMs -= wholeSec * 1_000L
-                        val (updated, deducted) = CycleAndRewardEngine.consumeRewardSeconds(cycle, wholeSec)
+                        val (updated, deducted) = repo.consumeRewardAtomically(wholeSec, settings, nowWall)
                         if (deducted > 0) {
-                            repo.updateCycle(updated)
-                            prefs.addRewardUsedTodaySeconds(deducted, nowWall)
                             cycle = updated
                             val leftAfter = CycleAndRewardEngine.availableRewardSeconds(updated)
                             val dailyAfter = (settings.maxRewardPerDayMinutes.coerceIn(1, 240) * 60 - (usedTodaySec + deducted))

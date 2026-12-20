@@ -1,15 +1,25 @@
 package com.example.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+data class RewardCreditResult(
+    val cycle: BlockCycleEntity,
+    val addedRewardSeconds: Int,
+    val rawRewardSeconds: Int,
+    val availableRewardSeconds: Int
+)
 
 class FocusRepository(
     private val dao: FocusSessionDao,
     private val cycleDao: BlockCycleDao,
     private val blockedAppDao: BlockedAppDao
 ) {
+    private val cycleMutex = Mutex()
 
     val allSessions: Flow<List<FocusSessionEntity>> = dao.observeAll()
     val latestCycle: Flow<BlockCycleEntity?> = cycleDao.observeLatestCycle()
@@ -32,9 +42,9 @@ class FocusRepository(
         return cycleDao.getCyclesSince(dayStart).sumOf { it.rewardUsedSeconds }
     }
 
-    suspend fun ensureCurrentCycle(
+    private suspend fun ensureCurrentCycleLocked(
         settings: UserSettings,
-        nowMillis: Long = System.currentTimeMillis(),
+        nowMillis: Long,
         onRewardConsumed: suspend (Int) -> Unit = {}
     ): BlockCycleEntity {
         val existing = cycleDao.getLatestCycleOnce()
@@ -55,7 +65,77 @@ class FocusRepository(
         }
     }
 
-    suspend fun updateCycle(cycle: BlockCycleEntity) = cycleDao.update(cycle)
+    suspend fun ensureCurrentCycle(
+        settings: UserSettings,
+        nowMillis: Long = System.currentTimeMillis(),
+        onRewardConsumed: suspend (Int) -> Unit = {}
+    ): BlockCycleEntity = cycleMutex.withLock {
+        ensureCurrentCycleLocked(settings, nowMillis, onRewardConsumed)
+    }
+
+    suspend fun creditCompletedFocus(
+        completedFocusSeconds: Int,
+        settings: UserSettings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): RewardCreditResult = cycleMutex.withLock {
+        val cycle = ensureCurrentCycleLocked(settings, nowMillis)
+        val usedToday = getRewardUsedTodaySeconds(nowMillis)
+        val availableBefore = CycleAndRewardEngine.availableRewardSeconds(cycle)
+        val rawReward = CycleAndRewardEngine.computeSessionRewardSeconds(completedFocusSeconds, settings)
+        val updated = CycleAndRewardEngine.applyCompletedFocus(
+            cycle = cycle,
+            completedFocusSeconds = completedFocusSeconds,
+            settings = settings,
+            rewardUsedTodaySeconds = usedToday
+        )
+        cycleDao.update(updated)
+        val availableAfter = CycleAndRewardEngine.availableRewardSeconds(updated)
+        RewardCreditResult(
+            cycle = updated,
+            addedRewardSeconds = (availableAfter - availableBefore).coerceAtLeast(0),
+            rawRewardSeconds = rawReward,
+            availableRewardSeconds = availableAfter
+        )
+    }
+
+    suspend fun consumeRewardAtomically(
+        secondsToConsume: Int,
+        settings: UserSettings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<BlockCycleEntity, Int> = cycleMutex.withLock {
+        val cycle = ensureCurrentCycleLocked(settings, nowMillis)
+        val (updated, deducted) = CycleAndRewardEngine.consumeRewardSeconds(cycle, secondsToConsume)
+        if (deducted > 0 || updated.stateName != cycle.stateName) {
+            cycleDao.update(updated)
+        }
+        updated to deducted
+    }
+
+    suspend fun startRewardPassAtomically(
+        settings: UserSettings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): BlockCycleEntity? = cycleMutex.withLock {
+        val cycle = ensureCurrentCycleLocked(settings, nowMillis)
+        val usedToday = getRewardUsedTodaySeconds(nowMillis)
+        val updated = CycleAndRewardEngine.startRewardPass(cycle, settings, usedToday, nowMillis)
+            ?: return@withLock null
+        cycleDao.update(updated)
+        updated
+    }
+
+    suspend fun endRewardPassEarlyAtomically(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<BlockCycleEntity, Int>? = cycleMutex.withLock {
+        val cycle = cycleDao.getLatestCycleOnce() ?: return@withLock null
+        if (cycle.state != CycleState.REWARD_ACTIVE) return@withLock null
+        val (updated, consumedSec) = CycleAndRewardEngine.endRewardPassEarly(cycle, nowMillis)
+        cycleDao.update(updated)
+        updated to consumedSec
+    }
+
+    suspend fun updateCycle(cycle: BlockCycleEntity) = cycleMutex.withLock {
+        cycleDao.update(cycle)
+    }
 
     suspend fun toggleBlockedApp(packageName: String, displayLabel: String, block: Boolean) {
         if (block) {

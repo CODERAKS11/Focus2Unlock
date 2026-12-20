@@ -37,6 +37,9 @@ class LaunchSmokeTest {
         composeRule.onNodeWithTag("guide_got_it_button").performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("social_lock_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("reward_balance_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("reward_preview_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("start_focus_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_tab_journal").performClick()

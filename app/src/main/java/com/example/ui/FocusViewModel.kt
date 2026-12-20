@@ -111,7 +111,7 @@ class FocusViewModel(
             ) { sessions, cycles -> sessions to cycles }
                 .collect { (sessions, cycles) ->
                     val stats = FocusRepository.computeStats(sessions, cycles)
-                    val usedToday = preferencesRepository.getRewardUsedTodaySeconds()
+                    val usedToday = focusRepository.getRewardUsedTodaySeconds()
                     _uiState.update {
                         it.copy(
                             sessions = sessions,
@@ -166,6 +166,9 @@ class FocusViewModel(
         val now = System.currentTimeMillis()
         val tag = FocusTag.fromName(active.tagName)
         if (active.isPaused) {
+            if (_uiState.value.phase is SessionPhase.Paused && _uiState.value.showLiftedConfirmDialog) {
+                return
+            }
             _uiState.update {
                 it.copy(
                     selectedTag = tag,
@@ -241,10 +244,8 @@ class FocusViewModel(
                 val now = System.currentTimeMillis()
                 val settings = _uiState.value.settings
                 val prev = _uiState.value.currentCycle
-                val current = focusRepository.ensureCurrentCycle(settings, now) { consumed ->
-                    preferencesRepository.addRewardUsedTodaySeconds(consumed, now)
-                }
-                val usedToday = preferencesRepository.getRewardUsedTodaySeconds(now)
+                val current = focusRepository.ensureCurrentCycle(settings, now)
+                val usedToday = focusRepository.getRewardUsedTodaySeconds(now)
 
                 val rewardRemaining = if (current.state == CycleState.REWARD_ACTIVE && current.rewardEndsAtMillis > 0L) {
                     ((current.rewardEndsAtMillis - now) / 1000L).coerceAtLeast(0L)
@@ -259,7 +260,7 @@ class FocusViewModel(
                     )
                 }
 
-                if (prev?.stateName != current.stateName || prev?.id != current.id) {
+                if (prev?.stateName != current.stateName || prev?.id != current.id || prev?.rewardEarnedSeconds != current.rewardEarnedSeconds) {
                     refreshWidgets()
                     syncMonitorService()
                 }
@@ -296,9 +297,15 @@ class FocusViewModel(
 
     fun startSensorListening() {
         isActivityForeground = true
-        sensorMonitor.start()
         refreshPermissions()
-        viewModelScope.launch { reconcileActiveSession() }
+        viewModelScope.launch {
+            // Reconcile wall-clock elapsed/overtime BEFORE listening to tilt events
+            // so waking a locked phone after 25m never pauses with stale pre-sleep seconds.
+            reconcileActiveSession()
+            if (isActivityForeground) {
+                sensorMonitor.start()
+            }
+        }
     }
 
     fun stopSensorListening() {
@@ -443,18 +450,44 @@ class FocusViewModel(
         _uiState.update { if (it.phase is SessionPhase.HoldingToStart) it.copy(phase = SessionPhase.Idle) else it }
     }
 
+    private fun computeWallClockTiming(state: FocusUiState, nowMillis: Long): Pair<Int, Int> {
+        if (state.phase is SessionPhase.Running && sessionEndAtWallMillis > 0L) {
+            val diffMs = sessionEndAtWallMillis - nowMillis
+            return if (diffMs > 0L) {
+                ((diffMs + 999L) / 1000L).toInt().coerceAtLeast(0) to 0
+            } else if (state.settings.continueAfterTargetEnabled) {
+                0 to ((-diffMs) / 1000L).toInt().coerceAtLeast(0)
+            } else {
+                0 to 0
+            }
+        }
+        return state.remainingSeconds.coerceAtLeast(0) to state.overtimeSeconds.coerceAtLeast(0)
+    }
+
+    private fun computeWallClockElapsedSeconds(state: FocusUiState, nowMillis: Long): Int {
+        val (remaining, overtime) = computeWallClockTiming(state, nowMillis)
+        return (state.totalSessionSeconds - remaining).coerceAtLeast(0) + overtime
+    }
+
+    private fun formatMmSs(seconds: Int): String {
+        val safe = seconds.coerceAtLeast(0)
+        return "%02d:%02d".format(safe / 60, safe % 60)
+    }
+
     private fun promptLiftedConfirmation() {
         timerJob?.cancel()
         timerJob = null
         liftConfirmTimerJob?.cancel()
         FocusSessionAlarmReceiver.cancel(appContext)
-        val remaining = _uiState.value.remainingSeconds
-        val overtime = _uiState.value.overtimeSeconds
+        val now = System.currentTimeMillis()
+        val (remaining, overtime) = computeWallClockTiming(_uiState.value, now)
         viewModelScope.launch { activeSessionStore.savePaused(remaining, overtime) }
         if (_uiState.value.settings.hapticsEnabled) feedbackManager.vibrateWarning()
         _uiState.update {
             it.copy(
                 phase = SessionPhase.Paused,
+                remainingSeconds = remaining,
+                overtimeSeconds = overtime,
                 isZenOverlayVisible = false,
                 isDisplayBlackedOut = false,
                 showLiftedConfirmDialog = true,
@@ -683,26 +716,24 @@ class FocusViewModel(
 
         val state = _uiState.value
         val settings = state.settings
-        val elapsed = state.elapsedSeconds
         val endedAt = System.currentTimeMillis()
+        val elapsed = computeWallClockElapsedSeconds(state, endedAt)
         val reachedTarget = state.totalSessionSeconds > 0 && elapsed >= state.totalSessionSeconds
         feedbackManager.exitFocusDnd()
+
+        val estimatedRewardSec = if (reachedTarget) {
+            CycleAndRewardEngine.computeSessionRewardSeconds(elapsed, settings)
+        } else 0
 
         viewModelScope.launch {
             activeSessionStore.clear()
             if (state.phase !is SessionPhase.Completed && state.phase !is SessionPhase.Idle) {
                 if (reachedTarget) {
-                    val cycle = focusRepository.ensureCurrentCycle(settings, endedAt) { consumed ->
-                        preferencesRepository.addRewardUsedTodaySeconds(consumed, endedAt)
-                    }
-                    val usedToday = preferencesRepository.getRewardUsedTodaySeconds(endedAt)
-                    val updatedCycle = CycleAndRewardEngine.applyCompletedFocus(
-                        cycle = cycle,
+                    val credit = focusRepository.creditCompletedFocus(
                         completedFocusSeconds = elapsed,
                         settings = settings,
-                        rewardUsedTodaySeconds = usedToday
+                        nowMillis = endedAt
                     )
-                    focusRepository.updateCycle(updatedCycle)
 
                     val entity = FocusSessionEntity(
                         tagName = state.selectedTag.name,
@@ -712,9 +743,32 @@ class FocusViewModel(
                         endedAtMillis = endedAt,
                         statusName = FocusStatus.COMPLETED.name,
                         triggeredByFlip = state.triggeredByFlip,
-                        cycleId = cycle.id
+                        cycleId = credit.cycle.id
                     )
                     focusRepository.insert(entity)
+                    _uiState.update { current ->
+                        val updatedPhase = if (current.phase is SessionPhase.Completed) {
+                            current.phase.copy(
+                                rewardEarnedSeconds = credit.addedRewardSeconds,
+                                availableRewardSeconds = credit.availableRewardSeconds
+                            )
+                        } else current.phase
+                        current.copy(
+                            currentCycle = credit.cycle,
+                            rewardUsedTodaySeconds = credit.cycle.rewardUsedSeconds,
+                            phase = updatedPhase
+                        )
+                    }
+                    if (credit.addedRewardSeconds > 0) {
+                        _events.tryEmit(
+                            FocusEvent.ShowSnackbar(
+                                messageRes = R.string.snackbar_reward_earned,
+                                formatArg = formatMmSs(credit.addedRewardSeconds)
+                            )
+                        )
+                    } else if (credit.rawRewardSeconds > 0) {
+                        _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_reward_capped))
+                    }
                     refreshWidgets()
                 } else if (elapsed >= 30) {
                     val entity = FocusSessionEntity(
@@ -735,10 +789,13 @@ class FocusViewModel(
 
         _uiState.update {
             if (reachedTarget) {
+                val previewAvail = CycleAndRewardEngine.availableRewardSeconds(it.currentCycle) + estimatedRewardSec
                 it.copy(
                     phase = SessionPhase.Completed(
                         completedMinutes = (elapsed / 60).coerceAtLeast(1),
-                        tag = it.selectedTag
+                        tag = it.selectedTag,
+                        rewardEarnedSeconds = estimatedRewardSec,
+                        availableRewardSeconds = previewAvail.coerceAtMost(settings.maxCumulativeRewardMinutes * 60)
                     ),
                     remainingSeconds = 0,
                     overtimeSeconds = 0,
@@ -779,22 +836,18 @@ class FocusViewModel(
         val endedAt = System.currentTimeMillis()
         feedbackManager.exitFocusDnd()
 
+        val estimatedRewardSec = CycleAndRewardEngine.computeSessionRewardSeconds(state.totalSessionSeconds, settings)
+
         viewModelScope.launch {
             // Guard against double-saving if FocusSessionAlarmReceiver already completed this session.
             val stillActive = activeSessionStore.getOnce().isActive
             if (stillActive) {
                 activeSessionStore.clear()
-                val cycle = focusRepository.ensureCurrentCycle(settings, endedAt) { consumed ->
-                    preferencesRepository.addRewardUsedTodaySeconds(consumed, endedAt)
-                }
-                val usedToday = preferencesRepository.getRewardUsedTodaySeconds(endedAt)
-                val updatedCycle: BlockCycleEntity = CycleAndRewardEngine.applyCompletedFocus(
-                    cycle = cycle,
+                val credit = focusRepository.creditCompletedFocus(
                     completedFocusSeconds = state.totalSessionSeconds,
                     settings = settings,
-                    rewardUsedTodaySeconds = usedToday
+                    nowMillis = endedAt
                 )
-                focusRepository.updateCycle(updatedCycle)
 
                 val entity = FocusSessionEntity(
                     tagName = state.selectedTag.name,
@@ -804,10 +857,50 @@ class FocusViewModel(
                     endedAtMillis = endedAt,
                     statusName = FocusStatus.COMPLETED.name,
                     triggeredByFlip = state.triggeredByFlip,
-                    cycleId = cycle.id
+                    cycleId = credit.cycle.id
                 )
                 focusRepository.insert(entity)
+                _uiState.update { current ->
+                    val updatedPhase = if (current.phase is SessionPhase.Completed) {
+                        current.phase.copy(
+                            rewardEarnedSeconds = credit.addedRewardSeconds,
+                            availableRewardSeconds = credit.availableRewardSeconds
+                        )
+                    } else current.phase
+                    current.copy(
+                        currentCycle = credit.cycle,
+                        rewardUsedTodaySeconds = credit.cycle.rewardUsedSeconds,
+                        phase = updatedPhase
+                    )
+                }
+                if (credit.addedRewardSeconds > 0) {
+                    _events.tryEmit(
+                        FocusEvent.ShowSnackbar(
+                            messageRes = R.string.snackbar_reward_earned,
+                            formatArg = formatMmSs(credit.addedRewardSeconds)
+                        )
+                    )
+                } else if (credit.rawRewardSeconds > 0) {
+                    _events.tryEmit(FocusEvent.ShowSnackbar(R.string.snackbar_reward_capped))
+                }
                 refreshWidgets()
+            } else {
+                // Alarm receiver already committed the cycle; sync latest DB balance immediately.
+                val latest = focusRepository.getLatestCycleOnce()
+                val usedToday = focusRepository.getRewardUsedTodaySeconds(endedAt)
+                if (latest != null) {
+                    val avail = CycleAndRewardEngine.availableRewardSeconds(latest)
+                    _uiState.update { current ->
+                        val updatedPhase = if (current.phase is SessionPhase.Completed) {
+                            current.phase.copy(availableRewardSeconds = avail)
+                        } else current.phase
+                        current.copy(
+                            currentCycle = latest,
+                            rewardUsedTodaySeconds = usedToday,
+                            phase = updatedPhase
+                        )
+                    }
+                }
             }
         }
 
@@ -821,10 +914,13 @@ class FocusViewModel(
         }
 
         _uiState.update {
+            val previewAvail = CycleAndRewardEngine.availableRewardSeconds(it.currentCycle) + estimatedRewardSec
             it.copy(
                 phase = SessionPhase.Completed(
                     completedMinutes = it.selectedDurationMinutes,
-                    tag = it.selectedTag
+                    tag = it.selectedTag,
+                    rewardEarnedSeconds = estimatedRewardSec,
+                    availableRewardSeconds = previewAvail.coerceAtMost(settings.maxCumulativeRewardMinutes * 60)
                 ),
                 remainingSeconds = 0,
                 overtimeSeconds = 0,
@@ -841,13 +937,13 @@ class FocusViewModel(
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val settings = _uiState.value.settings
-            val cycle = focusRepository.ensureCurrentCycle(settings, now) { consumed ->
-                preferencesRepository.addRewardUsedTodaySeconds(consumed, now)
+            val updated = focusRepository.startRewardPassAtomically(settings, now) ?: return@launch
+            _uiState.update {
+                it.copy(
+                    currentCycle = updated,
+                    rewardUsedTodaySeconds = updated.rewardUsedSeconds
+                )
             }
-            val usedToday = preferencesRepository.getRewardUsedTodaySeconds(now)
-            val updated = CycleAndRewardEngine.startRewardPass(cycle, settings, usedToday, now)
-                ?: return@launch
-            focusRepository.updateCycle(updated)
             refreshWidgets()
             syncMonitorService()
         }
@@ -856,13 +952,13 @@ class FocusViewModel(
     fun endRewardNow() {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            val cycle = _uiState.value.currentCycle ?: return@launch
-            if (cycle.state != CycleState.REWARD_ACTIVE) return@launch
-
-            val (updated, consumedSec) = CycleAndRewardEngine.endRewardPassEarly(cycle, now)
-            focusRepository.updateCycle(updated)
-            if (consumedSec > 0) {
-                preferencesRepository.addRewardUsedTodaySeconds(consumedSec, now)
+            val result = focusRepository.endRewardPassEarlyAtomically(now) ?: return@launch
+            val (updated, _) = result
+            _uiState.update {
+                it.copy(
+                    currentCycle = updated,
+                    rewardUsedTodaySeconds = updated.rewardUsedSeconds
+                )
             }
             refreshWidgets()
             syncMonitorService()

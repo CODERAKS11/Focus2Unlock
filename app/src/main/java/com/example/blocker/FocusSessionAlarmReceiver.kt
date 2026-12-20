@@ -34,17 +34,11 @@ class FocusSessionAlarmReceiver : BroadcastReceiver() {
                         if (settings.continueAfterTargetEnabled) {
                             return@launch
                         }
-                        val cycle = app.focusRepository.ensureCurrentCycle(settings, now) { consumed ->
-                            app.preferencesRepository.addRewardUsedTodaySeconds(consumed, now)
-                        }
-                        val usedToday = app.preferencesRepository.getRewardUsedTodaySeconds(now)
-                        val updatedCycle = CycleAndRewardEngine.applyCompletedFocus(
-                            cycle = cycle,
+                        val credit = app.focusRepository.creditCompletedFocus(
                             completedFocusSeconds = active.totalSeconds,
                             settings = settings,
-                            rewardUsedTodaySeconds = usedToday
+                            nowMillis = now
                         )
-                        app.focusRepository.updateCycle(updatedCycle)
                         app.focusRepository.insert(
                             FocusSessionEntity(
                                 tagName = active.tagName,
@@ -54,7 +48,7 @@ class FocusSessionAlarmReceiver : BroadcastReceiver() {
                                 endedAtMillis = active.endAtMillis,
                                 statusName = FocusStatus.COMPLETED.name,
                                 triggeredByFlip = active.triggeredByFlip,
-                                cycleId = cycle.id
+                                cycleId = credit.cycle.id
                             )
                         )
                         app.activeSessionStore.clear()

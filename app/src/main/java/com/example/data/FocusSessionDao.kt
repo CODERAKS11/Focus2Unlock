@@ -27,13 +27,13 @@ interface FocusSessionDao {
 
 @Dao
 interface BlockCycleDao {
-    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC LIMIT 1")
+    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC, id DESC LIMIT 1")
     fun observeLatestCycle(): Flow<BlockCycleEntity?>
 
-    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC LIMIT 1")
+    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC, id DESC LIMIT 1")
     suspend fun getLatestCycleOnce(): BlockCycleEntity?
 
-    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC")
+    @Query("SELECT * FROM block_cycles ORDER BY windowStartMillis DESC, id DESC")
     fun observeAllCycles(): Flow<List<BlockCycleEntity>>
 
     @Query("SELECT * FROM block_cycles WHERE windowStartMillis >= :dayStartMillis")

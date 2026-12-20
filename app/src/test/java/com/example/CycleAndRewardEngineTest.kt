@@ -59,6 +59,44 @@ class CycleAndRewardEngineTest {
     }
 
     @Test
+    fun applyCompletedFocus_twentyFiveMinutesAtOneFifth_grantsFiveMinutesReward() {
+        val start = 1_700_000_000_000L
+        val fresh = CycleAndRewardEngine.createNewCycle(defaultSettings, start)
+
+        val after25m = CycleAndRewardEngine.applyCompletedFocus(fresh, 25 * 60, defaultSettings, 0)
+        assertEquals(5 * 60, after25m.rewardEarnedSeconds)
+        assertEquals(0, after25m.rewardUsedSeconds)
+        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds(after25m))
+        assertEquals(CycleState.REWARD_READY, after25m.state)
+
+        // Overtime 30m at 1/5 adds 6m more (11m total).
+        val after30mOvertime = CycleAndRewardEngine.applyCompletedFocus(after25m, 30 * 60, defaultSettings, 0)
+        assertEquals(11 * 60, after30mOvertime.rewardEarnedSeconds)
+        assertEquals(11 * 60, CycleAndRewardEngine.availableRewardSeconds(after30mOvertime))
+    }
+
+    @Test
+    fun applyCompletedFocus_neverShrinksExistingBankEvenIfExternalUsedCountIsSkewed() {
+        val start = 1_700_000_000_000L
+        val existingBank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(
+            focusedSeconds = 25 * 60,
+            rewardEarnedSeconds = 5 * 60,
+            rewardUsedSeconds = 0,
+            stateName = CycleState.REWARD_READY.name
+        )
+
+        val updated = CycleAndRewardEngine.applyCompletedFocus(
+            cycle = existingBank,
+            completedFocusSeconds = 25 * 60,
+            settings = defaultSettings,
+            rewardUsedTodaySeconds = 60 * 60 // skewed external counter above daily cap
+        )
+        assertEquals(5 * 60, CycleAndRewardEngine.availableRewardSeconds(updated))
+        assertEquals(5 * 60, updated.rewardEarnedSeconds)
+        assertEquals(CycleState.REWARD_READY, updated.state)
+    }
+
+    @Test
     fun rewardPass_respectsPerPassCapAndPreservesRemainingBank() {
         val start = 1_700_000_000_000L
         val bank = CycleAndRewardEngine.createNewCycle(defaultSettings, start).copy(

@@ -171,8 +171,13 @@ class MainActivity : ComponentActivity() {
                 viewModel.events.collect { event ->
                     when (event) {
                         is FocusEvent.ShowSnackbar -> {
+                            val msg = if (event.formatArg != null) {
+                                context.getString(event.messageRes, event.formatArg)
+                            } else {
+                                context.getString(event.messageRes)
+                            }
                             snackbarHostState.showSnackbar(
-                                message = context.getString(event.messageRes),
+                                message = msg,
                                 duration = SnackbarDuration.Short
                             )
                         }

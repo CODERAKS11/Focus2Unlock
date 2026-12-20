@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import com.example.data.BlockCycleEntity
 import com.example.data.BlockedAppEntity
+import com.example.data.CycleAndRewardEngine
 import com.example.data.CycleState
 import com.example.data.FocusSessionEntity
 import com.example.data.FocusTag
@@ -53,7 +54,12 @@ sealed interface SessionPhase {
     data object Running : SessionPhase
     data class GraceWarning(val secondsLeft: Int, val fractionLeft: Float) : SessionPhase
     data object Paused : SessionPhase
-    data class Completed(val completedMinutes: Int, val tag: FocusTag) : SessionPhase
+    data class Completed(
+        val completedMinutes: Int,
+        val tag: FocusTag,
+        val rewardEarnedSeconds: Int = 0,
+        val availableRewardSeconds: Int = 0
+    ) : SessionPhase
 }
 
 data class FocusUiState(
@@ -117,11 +123,21 @@ data class FocusUiState(
             } else 0f
         }
 
+    val previewSessionRewardSeconds: Int
+        get() {
+            val focusSec = if (isSessionActive) maxOf(totalSessionSeconds, elapsedSeconds) else totalSessionSeconds
+            return CycleAndRewardEngine.computeSessionRewardSeconds(focusSec, settings)
+        }
+
     val isRuleGuardLocked: Boolean
         get() = settings.strictRuleGuardEnabled &&
             (currentCycle?.state ?: CycleState.LOCKED) == CycleState.LOCKED
 }
 
 sealed interface FocusEvent {
-    data class ShowSnackbar(val messageRes: Int, val canUndoDelete: Boolean = false) : FocusEvent
+    data class ShowSnackbar(
+        val messageRes: Int,
+        val formatArg: String? = null,
+        val canUndoDelete: Boolean = false
+    ) : FocusEvent
 }

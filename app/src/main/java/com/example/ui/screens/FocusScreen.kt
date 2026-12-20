@@ -74,7 +74,9 @@ import com.example.data.CycleState
 import com.example.data.FocusTag
 import com.example.ui.FocusUiState
 import com.example.ui.SessionPhase
+import com.example.ui.components.CompletedRewardCallout
 import com.example.ui.components.FocusDial
+import com.example.ui.components.SocialRewardCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 private val DURATION_PRESETS = listOf(15, 25, 45, 60)
@@ -128,10 +130,8 @@ fun FocusScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            SocialLockBanner(
+            SocialRewardCard(
                 uiState = uiState,
-                onUseReward = onUseReward,
-                onLockNow = onLockNow,
                 onOpenLockSetup = onOpenLockSetup
             )
 
@@ -183,7 +183,10 @@ fun FocusScreen(
                 label = "focus_controls_transition"
             ) { key ->
                 when (key) {
-                    3 -> CompletedControls(onFocusAgain = onResetAfterComplete)
+                    3 -> CompletedControls(
+                        completed = uiState.phase as? SessionPhase.Completed,
+                        onFocusAgain = onResetAfterComplete
+                    )
                     2 -> WaitingForFlipControls(
                         onFlipNow = onStartFlippedZen,
                         onCancel = onCancelWaitingForFlip
@@ -808,25 +811,37 @@ private fun WaitingForFlipControls(
 }
 
 @Composable
-private fun CompletedControls(onFocusAgain: () -> Unit) {
-    Button(
-        onClick = onFocusAgain,
-        shape = CircleShape,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(54.dp)
-            .testTag("focus_again_button")
+private fun CompletedControls(
+    completed: SessionPhase.Completed?,
+    onFocusAgain: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Replay,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = stringResource(R.string.action_new_session),
-            style = MaterialTheme.typography.labelLarge
-        )
+        if (completed != null) {
+            CompletedRewardCallout(completed = completed)
+            Spacer(Modifier.height(14.dp))
+        }
+        Button(
+            onClick = onFocusAgain,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .testTag("focus_again_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Replay,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.action_new_session),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
     }
 }
 
@@ -890,125 +905,4 @@ fun ZenFocusOverlay(
     }
 }
 
-@Composable
-private fun SocialLockBanner(
-    uiState: FocusUiState,
-    onUseReward: () -> Unit,
-    onLockNow: () -> Unit,
-    onOpenLockSetup: () -> Unit
-) {
-    val cycle = uiState.currentCycle
-    val needsPermissions = !uiState.hasUsageStatsAccess || !uiState.hasOverlayPermission
-    val isFocusing = uiState.phase is SessionPhase.Running || uiState.phase is SessionPhase.Paused
-    val bankedSec = if (cycle != null) (cycle.rewardEarnedSeconds - cycle.rewardUsedSeconds).coerceAtLeast(0) else 0
-    val remainingDailySec = (uiState.settings.maxRewardPerDayMinutes * 60 - uiState.rewardUsedTodaySeconds).coerceAtLeast(0)
-    val effectiveRewardSec = minOf(bankedSec, remainingDailySec)
-    val maxBankSec = (uiState.settings.maxCumulativeRewardMinutes * 60).coerceAtLeast(60)
-    val bankProgress = (effectiveRewardSec.toFloat() / maxBankSec.toFloat()).coerceIn(0f, 1f)
-    val ratioLabel = "1/${uiState.settings.rewardRatioDenominator}"
-    val formattedReward = formatRewardCountdown(effectiveRewardSec.toLong())
-    val hasRewards = effectiveRewardSec > 0
 
-    val containerColor = when {
-        isFocusing -> MaterialTheme.colorScheme.surfaceContainerLow
-        hasRewards -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val accentColor = when {
-        isFocusing -> MaterialTheme.colorScheme.primary
-        hasRewards -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = containerColor,
-        border = BorderStroke(
-            width = 1.dp,
-            color = accentColor.copy(alpha = if (!hasRewards || isFocusing) 0.25f else 0.45f)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("social_lock_banner")
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = if (isFocusing || !hasRewards) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        val title = when {
-                            isFocusing -> stringResource(R.string.cycle_banner_active_title, formattedReward)
-                            hasRewards -> stringResource(R.string.cycle_banner_ready_title, formattedReward)
-                            else -> stringResource(R.string.cycle_banner_locked_title)
-                        }
-                        val subtitle = when {
-                            isFocusing -> stringResource(R.string.cycle_banner_active_sub)
-                            hasRewards -> stringResource(R.string.cycle_banner_ready_sub)
-                            else -> stringResource(R.string.cycle_banner_locked_sub, ratioLabel)
-                        }
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                if (needsPermissions) {
-                    OutlinedButton(
-                        onClick = onOpenLockSetup,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                        modifier = Modifier.testTag("setup_lock_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_setup_lock),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { bankProgress },
-                color = accentColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                strokeCap = StrokeCap.Round,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(CircleShape)
-            )
-        }
-    }
-}
-
-private fun formatRewardCountdown(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    return "%02d:%02d".format(safe / 60L, safe % 60L)
-}

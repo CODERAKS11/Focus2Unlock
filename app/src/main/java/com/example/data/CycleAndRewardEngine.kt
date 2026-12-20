@@ -83,18 +83,20 @@ object CycleAndRewardEngine {
         cycle: BlockCycleEntity,
         completedFocusSeconds: Int,
         settings: UserSettings,
-        rewardUsedTodaySeconds: Int = 0
+        rewardUsedTodaySeconds: Int = cycle.rewardUsedSeconds
     ): BlockCycleEntity {
         val newFocused = cycle.focusedSeconds + completedFocusSeconds.coerceAtLeast(0)
         val addedReward = computeSessionRewardSeconds(completedFocusSeconds, settings)
         val currentAvailable = availableRewardSeconds(cycle)
         val maxCumulativeSec = settings.maxCumulativeRewardMinutes.coerceIn(5, 180) * 60
-        val remainingDaily = (settings.maxRewardPerDayMinutes.coerceIn(1, 240) * 60 - rewardUsedTodaySeconds)
-            .coerceAtLeast(0)
-        val newAvailable = (currentAvailable + addedReward)
+        val maxDailySec = settings.maxRewardPerDayMinutes.coerceIn(1, 240) * 60
+        val effectiveUsedToday = maxOf(cycle.rewardUsedSeconds, rewardUsedTodaySeconds.coerceAtLeast(0))
+        val remainingDaily = (maxDailySec - effectiveUsedToday).coerceAtLeast(0)
+        val rawNewAvailable = (currentAvailable + addedReward)
             .coerceAtMost(maxCumulativeSec)
             .coerceAtMost(remainingDaily)
-        val newEarnedTotal = cycle.rewardUsedSeconds + newAvailable
+        val newAvailable = maxOf(currentAvailable, rawNewAvailable)
+        val newEarnedTotal = maxOf(cycle.rewardEarnedSeconds, cycle.rewardUsedSeconds + newAvailable)
 
         val nextState = when {
             cycle.state == CycleState.REWARD_ACTIVE -> CycleState.REWARD_ACTIVE
